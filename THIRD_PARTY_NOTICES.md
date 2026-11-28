@@ -12,7 +12,6 @@ incorporates or derives from. Full license texts are in `LICENSES/`.
 | `github.com/winfsp/cgofuse` | v1.6.0 | MIT | © 2017-2022 Bill Zissimopoulos | FUSE filesystem (macOS) |
 | `github.com/go-encryptions/serpent` | v0.4.1 | BSD-3-Clause | © 2026 go-encryptions | Serpent block cipher (Serpent-XTS volumes) |
 | `github.com/go-encryptions/xts` | v0.4.1 | BSD-3-Clause | © 2026 the go-encryptions/xts authors | XTS mode for AES, Serpent and Twofish volume data and headers |
-| `lukechampine.com/adiantum` | v1.1.1 | MIT | © 2019 Luke Champine | `ykvera bench` only; not a VeraCrypt format and not used on volumes |
 | `golang.org/x/crypto` | v0.59.0 | BSD-3-Clause | © 2009 The Go Authors | PBKDF2, Twofish, XTS reference in the CommonCrypto self-test |
 | `golang.org/x/sys` | v0.50.0 | BSD-3-Clause | © 2009 The Go Authors | system calls |
 | `golang.org/x/term` | v0.48.0 | BSD-3-Clause | © 2009 The Go Authors | passphrase prompt |
@@ -23,7 +22,6 @@ License texts:
 - `LICENSES/MIT-cgofuse.txt`
 - `LICENSES/BSD-3-Clause-go-encryptions-serpent.txt`
 - `LICENSES/BSD-3-Clause-go-encryptions-xts.txt`
-- `LICENSES/MIT-adiantum.txt`
 - `LICENSES/BSD-3-Clause-Go.txt`
 
 The macOS SDK's CommonCrypto framework is used by `internal/ccxts`

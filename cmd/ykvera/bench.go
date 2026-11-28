@@ -2,11 +2,8 @@ package main
 
 import (
 	"crypto/rand"
-	"encoding/binary"
 	"fmt"
 	"time"
-
-	"lukechampine.com/adiantum"
 
 	"ykvera/internal/ccxts"
 	"ykvera/internal/vc"
@@ -39,9 +36,6 @@ func cmdBench() error {
 		row("AES-XTS (Apple CommonCrypto)", 512, bps, "yes (self-test passed; Go is faster)")
 	}
 
-	for _, sector := range []int{512, 4096} {
-		row("Adiantum XChaCha12 (lukechampine)", sector, benchAdiantum(sector), "no (own format needed)")
-	}
 	return nil
 }
 
@@ -76,19 +70,4 @@ func benchCommonCrypto() (float64, error) {
 	return measure(func(buf []byte, i uint64) error {
 		return c.EncryptSectors(buf, i*perBuf) // one cgo call per 2048 sectors
 	})
-}
-
-func benchAdiantum(sector int) float64 {
-	key := make([]byte, 32)
-	rand.Read(key)
-	a := adiantum.New(key)
-	tweak := make([]byte, 32)
-	bps, _ := measure(func(buf []byte, i uint64) error {
-		for off := 0; off < len(buf); off += sector {
-			binary.LittleEndian.PutUint64(tweak, i<<32|uint64(off/sector))
-			a.Encrypt(buf[off:off+sector], tweak)
-		}
-		return nil
-	})
-	return bps
 }

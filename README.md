@@ -71,8 +71,18 @@ from Homebrew.
 ## Build
 
 ```sh
-go build -o ykvera ./cmd/ykvera
+go build -ldflags="-s -w" -o ykvera ./cmd/ykvera
 go test ./...
+```
+
+`-s -w` strips the symbol table and DWARF debug info from the release binary.
+
+Or let the Python helper check the toolchain, download modules, build, vet and test:
+
+```sh
+python3 scripts/build.py
+python3 scripts/build.py --bench    # also run the benchmark
+python3 scripts/build.py --help
 ```
 
 ## YubiKey setup
@@ -188,15 +198,12 @@ ykvera bench
   `go-encryptions/xts` (fused ARM64/AMD64 kernel, portable fallback elsewhere);
 - **AES-XTS through Apple CommonCrypto** (macOS only). It first runs a self-test that
   checks the output is byte-identical to the VeraCrypt-compatible Go XTS. Run
-  `go test ./internal/ccxts` for the same check;
-- **Adiantum** (`lukechampine.com/adiantum`), for comparison. It is not a VeraCrypt
-  format.
+  `go test ./internal/ccxts` for the same check.
 
 On an Apple M3, one core, 512-byte sectors: AES-XTS ~8.0 GB/s, Serpent-XTS ~270 MB/s,
-Twofish-XTS ~120 MB/s, Apple CommonCrypto AES-XTS ~3.6 GB/s, Adiantum ~1.0 GB/s
-(512-byte sectors) and ~1.4 GB/s (4096-byte sectors). Numbers depend on the machine; on
-architectures without the fused XTS kernel, `go-encryptions/xts` falls back to the
-portable per-block path.
+Twofish-XTS ~120 MB/s, Apple CommonCrypto AES-XTS ~3.6 GB/s. Numbers depend on the
+machine; on architectures without the fused XTS kernel, `go-encryptions/xts` falls back
+to the portable per-block path.
 
 ## Recovery
 
