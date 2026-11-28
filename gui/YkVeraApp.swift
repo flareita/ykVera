@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 enum BuildInfo {
-    static let version = "0.2.2-slot1"
+    static let version = "0.2.3-slot1"
 }
 
 @main
@@ -224,14 +224,17 @@ struct CreateVolumeView: View {
                     Text("Twofish").tag("twofish")
                 }
                 Picker("Filesystem", selection: $model.createFS) {
-                    Text("APFS").tag("apfs")
-                    Text("HFS+").tag("hfs")
                     Text("exFAT").tag("exfat")
+                    Text("HFS+").tag("hfs")
+                    Text("APFS").tag("apfs")
                 }
                 TextField("Label", text: $model.createLabel)
                 Toggle("Quick format (skip encrypted-zero fill)", isOn: $model.createQuick)
                 Toggle("Container only (no filesystem)", isOn: $model.createNoFormat)
                 SecureField("Passphrase (optional)", text: $model.createPassphrase)
+                Text("For a mountable raw volume use exFAT or HFS+. APFS raw containers may not mount.")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.secondary)
             }
             if model.busy {
                 if let progress = model.progress {

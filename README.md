@@ -145,7 +145,7 @@ modes give different responses for the same challenge.
 ## Usage
 
 ```sh
-ykvera create -size 20G -fs apfs -label Vault ~/vault.hc   # touch the key when asked
+ykvera create -size 20G -fs exfat -label Vault ~/vault.hc  # touch the key when asked
 ykvera mount ~/vault.hc                                    # → /Volumes/Vault
 ykvera show-password ~/vault.hc                            # print the recovery password
 ykvera change-password ~/vault.hc                          # change passphrase/PIM, rotate the salt
@@ -171,8 +171,9 @@ Flags shared by `create`, `mount`, `change-password` and `show-password`:
   much faster. Serpent and Twofish run in software; pick them only if you specifically want
   a non-AES cipher or need to open an existing volume. `mount` detects the cipher by itself,
   as VeraCrypt does. Run `ykvera bench` to compare their speed on your machine.
-- `-fs apfs|hfs|exfat`. Pick exFAT if you also want to open the volume with VeraCrypt
-  on Windows or Linux.
+- `-fs exfat|hfs|apfs` (default `exfat`). exFAT is also readable by VeraCrypt on
+  Windows/Linux. APFS is kept for experimentation, but a bare APFS container on a raw
+  image does not mount via hdiutil; use exFAT or HFS+ for a mountable volume.
 - `-quick`: skip the encrypted-zero fill.
 - `-no-format`: create the encrypted container only.
 
@@ -286,8 +287,9 @@ cgofuse and go-hid APIs, but **has not run on a Mac yet**. Things to check first
    because the OTP interface is a HID keyboard.
 2. **FUSE plus hdiutil as a normal user.** VeraCrypt adds `allow_other` only when running
    as root. Extra FUSE options can be passed with `YKVERA_FUSE_OPTS="-o foo"`.
-3. **`newfs_apfs` on the raw attached disk.** If it complains, use `-fs hfs` or
-   `-fs exfat`.
+3. **APFS on the raw attached disk.** A bare APFS container does not mount through
+   `hdiutil` in this setup; use `-fs exfat` or `-fs hfs`. A real APFS volume would need
+   a GPT partition map inside the VeraCrypt container.
 
 ## Layout
 

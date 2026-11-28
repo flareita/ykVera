@@ -144,7 +144,7 @@ func fuseOptions() []string {
 }
 
 const networkVolumesHint = `macOS may be blocking access to FUSE-T's network volume.
-Grant "Network Volumes" to your terminal in System Settings > Privacy & Security > Files and Folders, then restart the terminal.`
+Grant "Network Volumes" to ykVera (or your terminal, when using the CLI) in System Settings > Privacy & Security > Files and Folders, then restart it.`
 
 // fuseTInUse reports whether cgofuse will load FUSE-T rather than macFUSE.
 func fuseTInUse() bool {
@@ -157,12 +157,30 @@ func fuseTInUse() bool {
 
 // fuseTHint explains the permission FUSE-T needs when mounting or reading the
 // image fails. FUSE-T exposes the image as a network volume, and macOS gates
-// access to it per user account (and per terminal app).
+// access to it per user account (and per app).
 func fuseTHint() string {
 	if !fuseTInUse() {
 		return ""
 	}
 	return "\n\nhint: " + networkVolumesHint
+}
+
+// hdiutilHint gives a useful hint for the two common hdiutil failures without
+// blaming permissions for a filesystem problem (and vice versa).
+func hdiutilHint(stderr string) string {
+	lower := strings.ToLower(stderr)
+	switch {
+	case strings.Contains(lower, "no mountable file system") ||
+		strings.Contains(lower, "nessun file system attivabile") ||
+		strings.Contains(lower, "no file system"):
+		return "\n\nhint: the decrypted image has no recognized filesystem. Create the volume with -fs exfat (or -fs hfs); APFS raw images need a partition map and may not mount."
+	case strings.Contains(lower, "not permitted") ||
+		strings.Contains(lower, "permission") ||
+		strings.Contains(lower, "operazione non permessa") ||
+		strings.Contains(lower, "permesso negato"):
+		return fuseTHint()
+	}
+	return ""
 }
 
 // AttachOptions control how the decrypted image is attached.
@@ -278,12 +296,12 @@ func (s *Session) attach(opt AttachOptions) error {
 	}
 	out, err := exec.Command("/usr/bin/hdiutil", args...).Output()
 	if err != nil {
-		hint := fuseTHint()
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {
-			return fmt.Errorf("hdiutil attach: %v: %s%s", err, strings.TrimSpace(string(ee.Stderr)), hint)
+			stderr := strings.TrimSpace(string(ee.Stderr))
+			return fmt.Errorf("hdiutil attach: %v: %s%s", err, stderr, hdiutilHint(stderr))
 		}
-		return fmt.Errorf("hdiutil attach: %w%s", err, hint)
+		return fmt.Errorf("hdiutil attach: %w", err)
 	}
 	es, err := parseEntities(out)
 	if err != nil {

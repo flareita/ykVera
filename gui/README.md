@@ -8,6 +8,8 @@ to the YubiKey over IOKit HID, while the bundled Go helper does the VeraCrypt wo
 
 - Mount and unmount a volume; the mounted list is read from ykvera's state files.
 - Create a volume (file, size, cipher, filesystem, label, quick/no-format, passphrase).
+  exFAT is the default; a bare APFS container on a raw image does not mount; use
+  exFAT or HFS+.
 - Show the recovery password and change the password/PIM/passphrase.
 - Slot 1 is the default; slot 2 remains selectable but is reserved on this YubiKey.
 - Input Monitoring, FUSE-T Network Volumes, and YubiKey test helpers.

@@ -80,3 +80,22 @@ func TestFuseOptionsHonorOverride(t *testing.T) {
 		t.Fatalf("fuseOptions = %q, missing backend override", got)
 	}
 }
+
+func TestHDIUtilHint(t *testing.T) {
+	noFS := hdiutilHint("hdiutil: attach failed - nessun file system attivabile")
+	if !strings.Contains(noFS, "exfat") {
+		t.Errorf("no-filesystem hint = %q, want the exFAT advice", noFS)
+	}
+	if strings.Contains(noFS, "Network Volumes") {
+		t.Errorf("no-filesystem hint wrongly mentions Network Volumes: %q", noFS)
+	}
+
+	permission := hdiutilHint("hdiutil: attach failed - Operation not permitted")
+	if fuseTInUse() && !strings.Contains(permission, "Network Volumes") {
+		t.Errorf("permission hint = %q, want Network Volumes", permission)
+	}
+
+	if got := hdiutilHint("hdiutil: attach failed - something else"); got != "" {
+		t.Errorf("unexpected hint for an unrelated error: %q", got)
+	}
+}

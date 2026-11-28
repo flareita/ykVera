@@ -44,7 +44,7 @@ final class AppModel: ObservableObject {
     @Published var createSize = "500"
     @Published var createUnit = "MB"
     @Published var createCipher = "aes"
-    @Published var createFS = "apfs"
+    @Published var createFS = "exfat"
     @Published var createLabel = "YKVERA"
     @Published var createQuick = false
     @Published var createNoFormat = false
@@ -143,9 +143,15 @@ final class AppModel: ObservableObject {
     }
 
     func openCreate() {
-        if createPath.isEmpty {
-            createPath = FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent("vault.hc").path
+        if createPath.isEmpty || FileManager.default.fileExists(atPath: createPath) {
+            let home = FileManager.default.homeDirectoryForCurrentUser
+            var candidate = home.appendingPathComponent("vault.hc")
+            var suffix = 2
+            while FileManager.default.fileExists(atPath: candidate.path) {
+                candidate = home.appendingPathComponent("vault-\(suffix).hc")
+                suffix += 1
+            }
+            createPath = candidate.path
         }
         createPassphrase = passphrase
         showCreate = true
@@ -433,8 +439,11 @@ final class AppModel: ObservableObject {
         appendLog("error: \(message)")
         logToFile("error: \(message)")
         let lower = message.lowercased()
-        if lower.contains("network volumes") || lower.contains("hdiutil") ||
-            lower.contains("fuse") || lower.contains("operation not permitted") {
+        if lower.contains("network volumes") ||
+            lower.contains("operation not permitted") ||
+            lower.contains("not permitted") ||
+            lower.contains("permission") ||
+            lower.contains("permesso") {
             needsNetworkVolumes = true
         }
     }

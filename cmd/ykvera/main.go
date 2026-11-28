@@ -271,7 +271,7 @@ func cmdCreate(args []string) error {
 	k.register(fs)
 	size := fs.String("size", "", "volume file size, e.g. 500M, 20G (required)")
 	cipherName := fs.String("cipher", "aes", "cipher: aes (hardware-accelerated), serpent or twofish")
-	fsType := fs.String("fs", "apfs", "filesystem: apfs, hfs, exfat (exfat is readable by VeraCrypt on Windows/Linux too)")
+	fsType := fs.String("fs", "exfat", "filesystem: exfat (default), hfs, apfs (APFS raw images need a partition map and may not mount)")
 	label := fs.String("label", "YKVERA", "filesystem label")
 	quick := fs.Bool("quick", false, "skip filling the volume with encrypted zeros (faster, reveals used space)")
 	noFormat := fs.Bool("no-format", false, "create the encrypted container only, no filesystem")
