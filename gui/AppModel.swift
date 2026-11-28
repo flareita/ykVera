@@ -98,6 +98,20 @@ final class AppModel: ObservableObject {
 
     // MARK: YubiKey test
 
+    /// Rechecks Input Monitoring, then exercises the YubiKey on slot 1. Network
+    /// Volumes cannot be requested from code; it is checked on the first
+    /// mount/create.
+    func testPermissionsAndYubiKey() {
+        recheckPermissions()
+        guard YubiKeyHID.inputMonitoringGranted() else {
+            status = "Input Monitoring is not granted. Enable YkVera in System Settings > Privacy & Security > Input Monitoring, then restart the app."
+            logToFile("permission test: input monitoring denied")
+            return
+        }
+        status = "Input Monitoring granted. Testing the YubiKey on slot 1…"
+        testYubiKey()
+    }
+
     func testYubiKey() {
         guard !busy else { return }
         let testSlot = 1
