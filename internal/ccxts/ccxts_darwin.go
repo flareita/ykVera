@@ -2,9 +2,9 @@
 
 // Package ccxts is AES-256-XTS through Apple's CommonCrypto, which uses the
 // hardware-optimised corecrypto implementation. It is used by `ykvera bench`
-// to see whether it beats golang.org/x/crypto/xts; SelfTest checks that it
-// produces byte-identical (VeraCrypt-compatible) output before it could ever be
-// used for volumes.
+// to compare CommonCrypto with the portable golang.org/x/crypto/xts reference;
+// SelfTest checks that it produces byte-identical (VeraCrypt-compatible) output
+// before it could ever be used for volumes.
 package ccxts
 
 /*

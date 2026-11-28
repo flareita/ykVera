@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"golang.org/x/crypto/pbkdf2"
+	oldxts "golang.org/x/crypto/xts"
 )
 
 func fixed(pw string) PasswordFunc {
@@ -192,13 +193,86 @@ func TestCreateTwofish(t *testing.T) {
 	}
 }
 
+func TestCreateSerpent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "serpent.hc")
+	opt := CreateOptions{Size: 2*HeaderGroupSize + MinDataSize, PIM: 1, Cipher: Serpent}
+	if err := Create(path, opt, fixed("pw")); err != nil {
+		t.Fatal(err)
+	}
+	v, err := Open(path, 1, false, fixed("pw"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	if v.Cipher() != Serpent {
+		t.Fatalf("cipher %v, want serpent", v.Cipher())
+	}
+	z := make([]byte, 4096)
+	v.ReadAt(z, 12345)
+	if !bytes.Equal(z, make([]byte, 4096)) {
+		t.Fatal("full format does not decrypt to zeros")
+	}
+	msg := []byte("serpent round trip")
+	v.WriteAt(msg, 1000)
+	got := make([]byte, len(msg))
+	v.ReadAt(got, 1000)
+	if !bytes.Equal(got, msg) {
+		t.Fatal("read back mismatch")
+	}
+}
+
 func TestParseCipher(t *testing.T) {
-	for _, s := range []string{"aes", "AES", "twofish", "Twofish"} {
+	for _, s := range []string{"aes", "AES", "serpent", "Serpent", "twofish", "Twofish"} {
 		if _, err := ParseCipher(s); err != nil {
 			t.Fatal(s, err)
 		}
 	}
-	if _, err := ParseCipher("serpent"); err == nil {
-		t.Fatal("serpent accepted")
+	if _, err := ParseCipher("camellia"); err == nil {
+		t.Fatal("camellia accepted")
+	}
+}
+
+// TestXTSMatchesXCrypto locks the fused go-encryptions/xts output to the
+// portable x/crypto implementation, for every cipher and data unit size, so an
+// upgrade cannot silently change the on-disk format.
+func TestXTSMatchesXCrypto(t *testing.T) {
+	for _, ciph := range Ciphers {
+		block, err := ciph.block()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for round := 0; round < 4; round++ {
+			key := make([]byte, xtsKeySize)
+			if _, err := rand.Read(key); err != nil {
+				t.Fatal(err)
+			}
+			fused, err := ciph.xts(key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ref, err := oldxts.NewCipher(block, key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, n := range []int{SectorSize, 4096} {
+				plain := make([]byte, n)
+				if _, err := rand.Read(plain); err != nil {
+					t.Fatal(err)
+				}
+				unit := uint64(round*10000 + n)
+				want := make([]byte, n)
+				ref.Encrypt(want, plain, unit)
+				got := make([]byte, n)
+				fused.Encrypt(got, plain, unit)
+				if !bytes.Equal(got, want) {
+					t.Fatalf("%v: XTS output differs from x/crypto (n=%d)", ciph, n)
+				}
+				back := make([]byte, n)
+				fused.Decrypt(back, got, unit)
+				if !bytes.Equal(back, plain) {
+					t.Fatalf("%v: XTS decrypt round trip failed (n=%d)", ciph, n)
+				}
+			}
+		}
 	}
 }

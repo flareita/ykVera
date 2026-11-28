@@ -7,7 +7,7 @@ import (
 	"os"
 	"sync"
 
-	"golang.org/x/crypto/xts"
+	"github.com/go-encryptions/xts"
 )
 
 // PasswordFunc returns the VeraCrypt password for a header with the given salt.

@@ -175,7 +175,7 @@ func cmdCreate(args []string) error {
 	var k keyFlags
 	k.register(fs)
 	size := fs.String("size", "", "volume file size, e.g. 500M, 20G (required)")
-	cipherName := fs.String("cipher", "aes", "cipher: aes (hardware-accelerated) or twofish")
+	cipherName := fs.String("cipher", "aes", "cipher: aes (hardware-accelerated), serpent or twofish")
 	fsType := fs.String("fs", "apfs", "filesystem: apfs, hfs, exfat (exfat is readable by VeraCrypt on Windows/Linux too)")
 	label := fs.String("label", "YKVERA", "filesystem label")
 	quick := fs.Bool("quick", false, "skip filling the volume with encrypted zeros (faster, reveals used space)")

@@ -10,8 +10,8 @@ The volumes are ordinary VeraCrypt volumes, so stock VeraCrypt can always open t
 
 | Supported | Not supported |
 |---|---|
-| File-hosted volumes; adopting existing VeraCrypt volumes (AES/Twofish + SHA-512) | Partitions and devices, system encryption, in-place encryption of existing plaintext data |
-| AES-256-XTS or Twofish-256-XTS, with PBKDF2-HMAC-SHA512 | Serpent, Camellia, Kuznyechik, cascades, other hashes, Argon2 |
+| File-hosted volumes; adopting existing VeraCrypt volumes (AES/Serpent/Twofish + SHA-512) | Partitions and devices, system encryption, in-place encryption of existing plaintext data |
+| AES-256-XTS, Serpent-256-XTS or Twofish-256-XTS, with PBKDF2-HMAC-SHA512 | Camellia, Kuznyechik, cascades, other hashes, Argon2 |
 | Normal volumes with an optional PIM | Hidden volumes, keyfiles, TrueCrypt mode |
 | macOS | Linux, for now |
 
@@ -60,7 +60,7 @@ FUSE (FUSE-T or macFUSE): private dir/volume.img ◄─┘  (decrypted, raw)
 ## Requirements
 
 - macOS with Xcode Command Line Tools (`xcode-select --install`). cgo needs clang.
-- Go 1.26 or newer.
+- Go 1.27.1 or newer.
 - **FUSE-T** (https://www.fuse-t.org) or **macFUSE**. FUSE-T needs no kernel
   extension. cgofuse loads macFUSE if both are installed.
 - A YubiKey with the OTP application enabled and a slot set up for HMAC-SHA1.
@@ -114,10 +114,10 @@ Flags shared by `create`, `mount`, `passwd` and `password`:
 
 `create` flags:
 
-- `-cipher aes|twofish` (default `aes`). AES uses the CPU's AES instructions and is
-  much faster. Twofish runs in software; pick it only if you specifically want a
-  non-AES cipher. `mount` detects the cipher by itself, as VeraCrypt does. Run
-  `ykvera bench` to compare their speed on your machine.
+- `-cipher aes|serpent|twofish` (default `aes`). AES uses the CPU's AES instructions and is
+  much faster. Serpent and Twofish run in software; pick them only if you specifically want
+  a non-AES cipher or need to open an existing volume. `mount` detects the cipher by itself,
+  as VeraCrypt does. Run `ykvera bench` to compare their speed on your machine.
 - `-fs apfs|hfs|exfat`. Pick exFAT if you also want to open the volume with VeraCrypt
   on Windows or Linux.
 - `-quick`: skip the encrypted-zero fill.
@@ -164,7 +164,7 @@ pass `-new-passphrase` or `-no-new-passphrase`. The volume must be unmounted.
 ## Adopting an existing volume
 
 `ykvera passwd -old-password-stdin` also adopts a volume created by stock
-VeraCrypt, within the supported cipher/KDF subset (AES/Twofish + SHA-512). The
+VeraCrypt, within the supported cipher/KDF subset (AES/Serpent/Twofish + SHA-512). The
 data is not touched: only the headers are re-encrypted with a new salt and the
 YubiKey-derived password.
 
@@ -184,17 +184,19 @@ ykvera bench
 
 `bench` measures sector-encryption speed on one core, cipher only, for:
 
-- the ciphers ykvera actually uses: AES-XTS and Twofish-XTS from Go's `x/crypto`;
+- the ciphers ykvera actually uses: AES-XTS, Serpent-XTS and Twofish-XTS through
+  `go-encryptions/xts` (fused ARM64/AMD64 kernel, portable fallback elsewhere);
 - **AES-XTS through Apple CommonCrypto** (macOS only). It first runs a self-test that
   checks the output is byte-identical to the VeraCrypt-compatible Go XTS. Run
   `go test ./internal/ccxts` for the same check;
 - **Adiantum** (`lukechampine.com/adiantum`), for comparison. It is not a VeraCrypt
   format.
 
-Go's XTS encrypts one 16-byte block at a time, so even with hardware AES it reaches only
-a few hundred MB/s. On a Linux/WSL x86 machine: AES-XTS 336 MB/s, Twofish-XTS 80 MB/s,
-Adiantum 626 MB/s (512-byte sectors) and 1640 MB/s (4096-byte sectors). Apple Silicon
-will give different numbers. Adiantum's NH hash has no ARM64 assembly there.
+On an Apple M3, one core, 512-byte sectors: AES-XTS ~8.0 GB/s, Serpent-XTS ~270 MB/s,
+Twofish-XTS ~120 MB/s, Apple CommonCrypto AES-XTS ~3.6 GB/s, Adiantum ~1.0 GB/s
+(512-byte sectors) and ~1.4 GB/s (4096-byte sectors). Numbers depend on the machine; on
+architectures without the fused XTS kernel, `go-encryptions/xts` falls back to the
+portable per-block path.
 
 ## Recovery
 
@@ -236,7 +238,7 @@ cgofuse and go-hid APIs, but **has not run on a Mac yet**. Things to check first
 
 ```
 cmd/ykvera            CLI (create, mount, unmount, list, passwd, password, internal __serve)
-internal/vc           VeraCrypt header format, PBKDF2, AES-XTS sector I/O, creation, rekey
+internal/vc           VeraCrypt header format, PBKDF2, AES/Serpent/Twofish XTS sector I/O, creation, rekey
 internal/yk           YubiKey OTP HMAC-SHA1 challenge-response (macOS HID transport)
 internal/mount        FUSE image filesystem + hdiutil (macOS), mount state files
 internal/ccxts        AES-XTS via Apple CommonCrypto (benchmark + self-test only, for now)

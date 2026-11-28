@@ -7,8 +7,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-encryptions/serpent"
+	"github.com/go-encryptions/xts"
 	"golang.org/x/crypto/twofish" //nolint:staticcheck // legacy cipher, kept for VeraCrypt compatibility
-	"golang.org/x/crypto/xts"
 )
 
 // Cipher is a VeraCrypt single (non-cascade) cipher in XTS mode.
@@ -16,12 +17,13 @@ type Cipher int
 
 const (
 	AES Cipher = iota
+	Serpent
 	Twofish
 )
 
 // Ciphers lists the supported ciphers in the order headers are tried,
 // fastest first, like VeraCrypt's own trial order starts with AES.
-var Ciphers = []Cipher{AES, Twofish}
+var Ciphers = []Cipher{AES, Serpent, Twofish}
 
 // xtsKeySize is the key length of every supported cipher in XTS mode:
 // a 256-bit data key followed by a 256-bit tweak key.
@@ -31,26 +33,30 @@ func (c Cipher) String() string {
 	switch c {
 	case AES:
 		return "aes"
+	case Serpent:
+		return "serpent"
 	case Twofish:
 		return "twofish"
 	}
 	return fmt.Sprintf("cipher(%d)", int(c))
 }
 
-// ParseCipher accepts "aes" or "twofish" (case-insensitive).
+// ParseCipher accepts "aes", "serpent" or "twofish" (case-insensitive).
 func ParseCipher(s string) (Cipher, error) {
 	for _, c := range Ciphers {
 		if strings.EqualFold(s, c.String()) {
 			return c, nil
 		}
 	}
-	return 0, fmt.Errorf("unknown cipher %q (aes, twofish)", s)
+	return 0, fmt.Errorf("unknown cipher %q (aes, serpent, twofish)", s)
 }
 
 func (c Cipher) block() (func([]byte) (cipher.Block, error), error) {
 	switch c {
 	case AES:
 		return aes.NewCipher, nil
+	case Serpent:
+		return serpent.NewCipher, nil
 	case Twofish:
 		return func(k []byte) (cipher.Block, error) { return twofish.NewCipher(k) }, nil
 	}

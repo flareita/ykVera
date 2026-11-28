@@ -26,7 +26,7 @@ func cmdBench() error {
 		if err != nil {
 			return err
 		}
-		row(c.String()+"-XTS (Go x/crypto)", 512, bps, "yes (in use)")
+		row(c.String()+"-XTS (go-encryptions/xts)", 512, bps, "yes (in use)")
 	}
 
 	if err := ccxts.SelfTest(); err != nil {
@@ -36,7 +36,7 @@ func cmdBench() error {
 		if err != nil {
 			return err
 		}
-		row("AES-XTS (Apple CommonCrypto)", 512, bps, "yes (self-test passed, not used yet)")
+		row("AES-XTS (Apple CommonCrypto)", 512, bps, "yes (self-test passed; Go is faster)")
 	}
 
 	for _, sector := range []int{512, 4096} {
