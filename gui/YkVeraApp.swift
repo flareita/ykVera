@@ -222,6 +222,16 @@ struct CreateVolumeView: View {
                 Toggle("Container only (no filesystem)", isOn: $model.createNoFormat)
                 SecureField("Passphrase (optional)", text: $model.createPassphrase)
             }
+            if model.busy {
+                if let progress = model.progress {
+                    ProgressView(value: progress)
+                } else {
+                    ProgressView().controlSize(.small)
+                }
+                Text(model.status)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             HStack {
                 Spacer()
                 Button("Cancel") { model.showCreate = false }
@@ -258,6 +268,12 @@ struct ChangePasswordView: View {
             Text("The current passphrase is kept unless you choose Set new or Remove.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            if model.busy {
+                ProgressView().controlSize(.small)
+                Text(model.status)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             HStack {
                 Spacer()
                 Button("Cancel") { model.showChange = false }
