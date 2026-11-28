@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 enum BuildInfo {
-    static let version = "0.3.4-slot1"
+    static let version = "0.3.5-slot1"
 }
 
 enum Brand {
@@ -29,6 +29,7 @@ struct YkVeraApp: App {
 struct ContentView: View {
     @ObservedObject var model: AppModel
     @State private var showLog = true
+    @State private var window: NSWindow?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -46,7 +47,9 @@ struct ContentView: View {
         .padding(.bottom, 2)
         .frame(width: 700, alignment: .topLeading)
         .background(Color(nsColor: .windowBackgroundColor))
+        .background(WindowAccessor { self.window = $0 })
         .font(.system(size: 15))
+        .onChange(of: showLog) { _ in resizeWindowToFit() }
         .onAppear { model.onAppear() }
         .sheet(isPresented: $model.showMount) {
             MountView(model: model)
@@ -196,26 +199,29 @@ struct ContentView: View {
                                         .font(.system(size: 13, design: .monospaced))
                                         .lineLimit(1)
                                         .truncationMode(.middle)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                                 .buttonStyle(.plain)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                                 if let points = volume.mountPoints, !points.isEmpty {
                                     Text(points.joined(separator: ", "))
                                         .font(.system(size: 13))
                                         .foregroundStyle(.secondary)
+                                        .lineLimit(1)
                                 }
-                                Spacer()
                                 Button("Unmount") { model.unmount(volume) }
-                                    .buttonStyle(.borderedProminent)
-                                    .tint(Brand.brown)
-                                    .controlSize(.small)
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.regular)
+                                    .fixedSize()
                                     .disabled(model.busy)
-                                    .padding(.bottom, 2)
                             }
+                            .padding(.vertical, 3)
                             Divider()
                         }
                     }
+                    .padding(.bottom, 4)
                 }
-                .frame(maxHeight: 120)
+                .frame(maxHeight: 140)
             }
         }
         .card()
@@ -258,6 +264,33 @@ struct ContentView: View {
             Spacer()
             Button("Quit") { NSApplication.shared.terminate(nil) }
         }
+    }
+
+    private func resizeWindowToFit() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) {
+            guard let window, let content = window.contentView else { return }
+            let fitted = content.fittingSize
+            guard fitted.height > 100 else { return }
+            let width = window.contentLayoutRect.width
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.16
+                window.animator().setContentSize(NSSize(width: width, height: fitted.height))
+            }
+        }
+    }
+}
+
+struct WindowAccessor: NSViewRepresentable {
+    let onWindow: (NSWindow?) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async { onWindow(view.window) }
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        DispatchQueue.main.async { onWindow(view.window) }
     }
 }
 
