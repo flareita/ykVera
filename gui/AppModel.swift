@@ -69,6 +69,21 @@ final class AppModel: ObservableObject {
     private let logURL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Logs/ykVera.log")
 
+    var selectedVolumeIsMounted: Bool {
+        let path = normalized(volumePath)
+        guard !path.isEmpty else { return false }
+        return volumes.contains { normalized($0.volume) == path }
+    }
+
+    var createPathExists: Bool {
+        !createPath.isEmpty && FileManager.default.fileExists(atPath: createPath)
+    }
+
+    private func normalized(_ path: String) -> String {
+        guard !path.isEmpty else { return "" }
+        return URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath().path
+    }
+
     // MARK: Permissions
 
     func onAppear() {
@@ -212,6 +227,10 @@ final class AppModel: ObservableObject {
             fail("Choose a volume first.")
             return
         }
+        guard !selectedVolumeIsMounted else {
+            fail("This volume is already mounted. Unmount it first.")
+            return
+        }
         guard let pimValue = parsePIM() else { return }
         let request = GuiRequest(
             action: "mount",
@@ -284,6 +303,10 @@ final class AppModel: ObservableObject {
             fail("Choose where to create the volume.")
             return
         }
+        guard !FileManager.default.fileExists(atPath: createPath) else {
+            fail("That file already exists. Choose another name.")
+            return
+        }
         guard let size = createSizeBytes() else { return }
         guard let pimValue = parsePIM() else { return }
         let request = GuiRequest(
@@ -324,6 +347,10 @@ final class AppModel: ObservableObject {
         guard requireInputMonitoring() else { return }
         guard !volumePath.isEmpty else {
             fail("Choose a volume first.")
+            return
+        }
+        guard !selectedVolumeIsMounted else {
+            fail("Unmount the volume before changing its password or removing the passphrase.")
             return
         }
         guard let pimValue = parsePIM() else { return }

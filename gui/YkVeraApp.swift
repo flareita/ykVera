@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 enum BuildInfo {
-    static let version = "0.3.1-slot1"
+    static let version = "0.3.2-slot1"
 }
 
 @main
@@ -275,11 +275,9 @@ struct DashboardButton: View {
             HStack(spacing: 8) {
                 Image(systemName: systemImage)
                     .frame(width: 18)
-                    .foregroundStyle(prominent ? Color.white : Color.orange)
                 Text(title)
                     .lineLimit(1)
                     .minimumScaleFactor(0.9)
-                    .foregroundStyle(prominent ? Color.white : Color.primary)
                 Spacer(minLength: 0)
             }
             .font(.system(size: 15, weight: .medium))
@@ -290,6 +288,11 @@ struct DashboardButton: View {
 
 struct DashboardButtonStyle: ButtonStyle {
     let prominent: Bool
+    @Environment(\.isEnabled) private var isEnabled
+
+    private var buttonGreen: Color {
+        Color(red: 0.08, green: 0.34, blue: 0.22)
+    }
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -297,9 +300,9 @@ struct DashboardButtonStyle: ButtonStyle {
             .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(prominent ? Color.orange : Color(nsColor: .controlBackgroundColor))
+                    .fill(background)
                     .shadow(
-                        color: Color.black.opacity(prominent ? 0.16 : 0.10),
+                        color: Color.black.opacity(isEnabled ? (prominent ? 0.18 : 0.12) : 0),
                         radius: prominent ? 2 : 1.5,
                         x: 0,
                         y: 1
@@ -307,11 +310,22 @@ struct DashboardButtonStyle: ButtonStyle {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .stroke(prominent ? Color.orange.opacity(0.7) : Color.primary.opacity(0.22), lineWidth: 1)
+                    .stroke(border, lineWidth: 1)
             )
+            .foregroundStyle(isEnabled ? Color.white : Color.secondary)
             .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-            .opacity(configuration.isPressed ? 0.78 : 1)
-            .scaleEffect(configuration.isPressed ? 0.99 : 1)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.78 : 1) : 0.65)
+            .scaleEffect(configuration.isPressed && isEnabled ? 0.99 : 1)
+    }
+
+    private var background: Color {
+        guard isEnabled else { return Color(nsColor: .quaternaryLabelColor).opacity(0.18) }
+        return prominent ? .orange : buttonGreen
+    }
+
+    private var border: Color {
+        guard isEnabled else { return Color.primary.opacity(0.10) }
+        return prominent ? Color.orange.opacity(0.75) : Color.white.opacity(0.16)
     }
 }
 
@@ -405,6 +419,12 @@ struct MountView: View {
             }
             .formStyle(.grouped)
 
+            if model.selectedVolumeIsMounted {
+                Label("This volume is already mounted. Unmount it or choose another one.", systemImage: "lock.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.orange)
+            }
+
             if model.busy {
                 ProgressStatus(model: model)
             }
@@ -417,7 +437,7 @@ struct MountView: View {
                     .buttonStyle(.borderedProminent)
                     .tint(.orange)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(model.busy)
+                    .disabled(model.busy || model.volumePath.isEmpty || model.selectedVolumeIsMounted)
             }
         }
         .font(.system(size: 15))
@@ -484,6 +504,12 @@ struct CreateVolumeView: View {
                 .font(.system(size: 14))
                 .foregroundStyle(.secondary)
 
+            if model.createPathExists {
+                Label("That file already exists. Choose another name.", systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.orange)
+            }
+
             if model.busy {
                 ProgressStatus(model: model)
             }
@@ -496,7 +522,7 @@ struct CreateVolumeView: View {
                     .buttonStyle(.borderedProminent)
                     .tint(.orange)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(model.busy)
+                    .disabled(model.busy || model.createPath.isEmpty || model.createPathExists)
             }
         }
         .font(.system(size: 15))
@@ -534,6 +560,7 @@ struct ChangePasswordView: View {
                         }
                     }
                     .pickerStyle(.radioGroup)
+                    .disabled(model.selectedVolumeIsMounted)
                     if model.changeMode == .setNew {
                         SecureField("New passphrase", text: $model.changeNewPassphrase)
                         SecureField("Repeat new passphrase", text: $model.changeConfirmPassphrase)
@@ -552,6 +579,12 @@ struct ChangePasswordView: View {
                 .font(.system(size: 14))
                 .foregroundStyle(.secondary)
 
+            if model.selectedVolumeIsMounted {
+                Label("Unmount the volume before changing its password or removing the passphrase.", systemImage: "lock.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.orange)
+            }
+
             if model.busy {
                 ProgressStatus(model: model)
             }
@@ -564,7 +597,7 @@ struct ChangePasswordView: View {
                     .buttonStyle(.borderedProminent)
                     .tint(.orange)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(model.busy)
+                    .disabled(model.busy || model.volumePath.isEmpty || model.selectedVolumeIsMounted)
             }
         }
         .font(.system(size: 15))
@@ -636,7 +669,7 @@ struct PasswordView: View {
                         .buttonStyle(.borderedProminent)
                         .tint(.orange)
                         .keyboardShortcut(.defaultAction)
-                        .disabled(model.busy)
+                        .disabled(model.busy || model.volumePath.isEmpty)
                 }
             }
         }
