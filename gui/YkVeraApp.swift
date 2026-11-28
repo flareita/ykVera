@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 enum BuildInfo {
-    static let version = "0.3.5-slot1"
+    static let version = "0.3.6-slot1"
 }
 
 enum Brand {
@@ -44,7 +44,7 @@ struct ContentView: View {
             footer
         }
         .padding(20)
-        .padding(.bottom, 2)
+        .padding(.bottom, 6)
         .frame(width: 700, alignment: .topLeading)
         .background(Color(nsColor: .windowBackgroundColor))
         .background(WindowAccessor { self.window = $0 })
@@ -238,7 +238,7 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(8)
             }
-            .frame(height: 170)
+            .frame(height: 174)
             .background(Color(nsColor: .textBackgroundColor))
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         } label: {
@@ -274,7 +274,9 @@ struct ContentView: View {
             let width = window.contentLayoutRect.width
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.16
-                window.animator().setContentSize(NSSize(width: width, height: fitted.height))
+                // A few pixels of slack keep the log card's bottom border and
+                // shadow from being clipped by the window edge.
+                window.animator().setContentSize(NSSize(width: width, height: fitted.height + 4))
             }
         }
     }
