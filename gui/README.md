@@ -4,19 +4,25 @@ Superminimal native macOS frontend for ykvera. It exists mainly so macOS grants
 **Input Monitoring** to YkVera itself instead of the terminal: the Swift app talks
 to the YubiKey over IOKit HID, while the bundled Go helper does the VeraCrypt work.
 
-## Current milestone
+## What it does
 
-- Native app bundle, permissions screen, and a YubiKey test button.
-- Swift port of the YubiKey OTP HMAC-SHA1 challenge-response protocol.
-- Hidden `ykvera __gui` helper with a JSON/NDJSON protocol and a GUI→Go HID callback.
+- Mount and unmount a volume; the mounted list is read from ykvera's state files.
+- Create a volume (file, size, cipher, filesystem, label, quick/no-format, passphrase).
+- Show the recovery password and change the password/PIM/passphrase.
+- Slot 1 is the default; slot 2 remains selectable but is reserved on this YubiKey.
+- Input Monitoring, FUSE-T Network Volumes, and YubiKey test helpers.
+- The app logs launch/permission/operation failures to `~/Library/Logs/YkVera.log`.
 
-The mount/unmount/create/change-password UI is the next milestone.
+The Swift app owns the YubiKey HID interface (so macOS grants Input Monitoring to
+the app, not the terminal); the bundled Go helper does the VeraCrypt work.
 
 ## Layout
 
 ```
 gui/YubiKeyHID.swift    IOKit HID transport + YubiKey frame protocol
-gui/YkVeraApp.swift     SwiftUI app (permissions + YubiKey test)
+gui/HelperRunner.swift  launches the Go helper, JSON/NDJSON, answers HID requests
+gui/AppModel.swift      app state and actions (mount/create/password/permissions)
+gui/YkVeraApp.swift     SwiftUI views and sheets
 gui/Info.plist          bundle metadata (it.flare.ykvera)
 gui/hidtest/main.swift  command-line HID harness, not bundled
 scripts/build-app.py    builds dist/YkVera.app (Go helper + Swift app + codesign)
@@ -42,8 +48,8 @@ trust it for code signing, and build with:
 python3 scripts/build-app.py --identity "YkVera Self Signed"
 ```
 
-Then grant the app the permissions it asks for and press **Test slot 1**; touch
-the YubiKey when prompted.
+Then grant the app the permissions it asks for. The YubiKey test and all volume
+operations default to slot 1; touch the YubiKey when prompted.
 
 ## Permissions
 
@@ -98,12 +104,22 @@ Final response:
 {"ok":false,"error":"..."}
 ```
 
+## Helper protocol harness
+
+```sh
+swiftc -O -o /tmp/yk-helpertest gui/YubiKeyHID.swift gui/HelperRunner.swift \
+  gui/helpertest/main.swift -framework IOKit -framework Foundation
+/tmp/yk-helpertest dist/YkVera.app/Contents/MacOS/ykvera-helper
+```
+
+It runs the `list` action through the same process/JSON plumbing as the app.
+
 ## HID harness
 
 ```sh
 swiftc -O -o /tmp/yk-hidtest gui/YubiKeyHID.swift gui/hidtest/main.swift \
   -framework IOKit -framework Foundation
-/tmp/yk-hidtest 2 <128 hex chars>
+/tmp/yk-hidtest 1 <128 hex chars>
 ```
 
 The harness uses the terminal's Input Monitoring grant; the app bundle is what

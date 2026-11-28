@@ -106,6 +106,22 @@ python3 scripts/build.py --bench    # also run the benchmark
 python3 scripts/build.py --help
 ```
 
+## macOS app
+
+A superminimal SwiftUI frontend lives in `gui/`. It bundles the Go helper, owns
+the YubiKey HID interface (so macOS grants Input Monitoring to the app, not the
+terminal) and speaks the hidden `ykvera __gui` JSON protocol. It can mount,
+unmount, create, show the recovery password and change the password/PIM; slot 1
+is the default. Build it with:
+
+```sh
+python3 scripts/build-app.py
+open dist/YkVera.app
+```
+
+See `gui/README.md` for permissions, the self-signed certificate setup, the JSON
+protocol and the HID harness.
+
 ## YubiKey setup
 
 ```sh

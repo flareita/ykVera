@@ -1,9 +1,8 @@
 import SwiftUI
 import AppKit
-import Foundation
 
 enum BuildInfo {
-    static let version = "0.1.0-slot1"
+    static let version = "0.2.0-slot1"
 }
 
 @main
@@ -13,93 +12,11 @@ struct YkVeraApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView(model: model)
-                .frame(minWidth: 640, minHeight: 430)
+                .frame(minWidth: 720, minHeight: 620)
         }
         .windowResizability(.contentSize)
-    }
-}
-
-@MainActor
-final class AppModel: ObservableObject {
-    @Published var inputMonitoring = YubiKeyHID.inputMonitoringGranted()
-    @Published var status = "Ready."
-    @Published var hidResponse = ""
-    @Published var busy = false
-
-    private let logURL = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Logs/YkVera.log")
-
-    private func log(_ message: String) {
-        let line = "\(Date()) \(message)\n"
-        guard let data = line.data(using: .utf8) else { return }
-        if let handle = try? FileHandle(forWritingTo: logURL) {
-            handle.seekToEndOfFile()
-            handle.write(data)
-            try? handle.close()
-        } else {
-            try? data.write(to: logURL)
-        }
-    }
-
-    func requestInputMonitoringAtLaunch() {
-        log("launch build=\(BuildInfo.version) inputMonitoring=\(YubiKeyHID.inputMonitoringGranted())")
-        if !YubiKeyHID.inputMonitoringGranted() {
-            YubiKeyHID.requestInputMonitoring()
-        }
-        recheckPermissions()
-    }
-
-    func recheckPermissions() {
-        inputMonitoring = YubiKeyHID.inputMonitoringGranted()
-        status = inputMonitoring ? "Input Monitoring granted." : "Input Monitoring not granted."
-        log("recheck inputMonitoring=\(inputMonitoring)")
-    }
-
-    func openInputMonitoringSettings() {
-        openSettings("x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")
-    }
-
-    func openFilesSettings() {
-        openSettings("x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders")
-    }
-
-    private func openSettings(_ url: String) {
-        guard let url = URL(string: url) else { return }
-        NSWorkspace.shared.open(url)
-    }
-
-    func testYubiKey() {
-        guard !busy else { return }
-        // Slot 2 is reserved on this YubiKey; the HID test always uses slot 1.
-        let slot = 1
-        busy = true
-        hidResponse = ""
-        status = "Waiting for the YubiKey..."
-        log("HID test slot 1 start")
-        DispatchQueue.global(qos: .userInitiated).async {
-            let hid = YubiKeyHID()
-            do {
-                let response = try hid.challengeResponse(slot: slot, challenge: [UInt8](repeating: 0, count: 64)) {
-                    DispatchQueue.main.async {
-                        self.status = "Touch your YubiKey."
-                        self.log("HID test waiting for touch")
-                    }
-                }
-                let hex = response.map { String(format: "%02x", $0) }.joined()
-                DispatchQueue.main.async {
-                    self.hidResponse = hex
-                    self.status = "YubiKey okay."
-                    self.busy = false
-                    self.log("HID test ok slot 1")
-                }
-            } catch {
-                DispatchQueue.main.async {
-                    self.inputMonitoring = YubiKeyHID.inputMonitoringGranted()
-                    self.status = error.localizedDescription
-                    self.busy = false
-                    self.log("HID test error: \(error.localizedDescription)")
-                }
-            }
+        .commands {
+            CommandGroup(replacing: .newItem) {}
         }
     }
 }
@@ -108,74 +25,281 @@ struct ContentView: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Image(systemName: "key.fill")
                 Text("YkVera").font(.title2.bold())
+                Spacer()
+                Text("Build \(BuildInfo.version)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
-            GroupBox("Permissions") {
-                VStack(alignment: .leading, spacing: 10) {
+            permissions
+
+            GroupBox("Volume") {
+                VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Image(systemName: model.inputMonitoring ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                            .foregroundStyle(model.inputMonitoring ? .green : .orange)
-                        Text("Input Monitoring (YubiKey)")
-                        Spacer()
-                        Button("Open Settings") { model.openInputMonitoringSettings() }
-                        Button("Recheck") { model.recheckPermissions() }
+                        TextField("Path to a volume", text: $model.volumePath)
+                            .textFieldStyle(.roundedBorder)
+                        Button("Choose…") { model.chooseVolume() }
                     }
-                    HStack {
-                        Image(systemName: "folder.badge.questionmark")
-                            .foregroundStyle(.secondary)
-                        Text("Files and Folders → Network Volumes (FUSE-T)")
+                    HStack(spacing: 18) {
+                        Picker("YubiKey slot", selection: $model.slot) {
+                            Text("1").tag(1)
+                            Text("2").tag(2)
+                        }
+                        .pickerStyle(.radioGroup)
+                        .horizontalRadioGroupLayout()
+
+                        TextField("PIM", text: $model.pim)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 80)
+
+                        Toggle("Read-only", isOn: $model.readonly)
                         Spacer()
-                        Button("Open Settings") { model.openFilesSettings() }
                     }
-                    Text("macOS grants these permissions per app and per user account. Restart YkVera after changing them.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    SecureField("Passphrase (optional)", text: $model.passphrase)
+                        .textFieldStyle(.roundedBorder)
                 }
                 .padding(6)
             }
 
-            GroupBox("YubiKey test (slot 1)") {
-                HStack(spacing: 12) {
-                    Button(model.busy ? "Waiting…" : "Test slot 1") {
-                        model.testYubiKey()
-                    }
-                    .disabled(model.busy)
-                    if !model.hidResponse.isEmpty {
-                        Text(model.hidResponse)
-                            .font(.system(.body, design: .monospaced))
-                            .textSelection(.enabled)
-                    }
-                    Spacer()
+            HStack(spacing: 10) {
+                Button("Mount") { model.mount() }
+                    .keyboardShortcut(.defaultAction)
+                Button("Unmount") { model.unmount() }
+                Button("Show password") { model.showPasswordAction() }
+                Button("Change password…") { model.openChangePassword() }
+                Button("Create…") { model.openCreate() }
+                Spacer()
+                Button("Refresh") { model.refresh() }
+            }
+            .disabled(model.busy)
+
+            if model.busy {
+                if let progress = model.progress {
+                    ProgressView(value: progress)
+                } else {
+                    ProgressView()
+                        .controlSize(.small)
                 }
-                .padding(6)
             }
 
             Text(model.status)
                 .font(.callout)
                 .foregroundStyle(.secondary)
+                .lineLimit(4)
+                .textSelection(.enabled)
 
-            Spacer()
-
-            HStack(alignment: .bottom) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Mount, unmount, create and password UI is the next step.")
-                    Text("Build \(BuildInfo.version)")
+            GroupBox("Mounted volumes") {
+                if model.volumes.isEmpty {
+                    Text("None.")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(6)
+                } else {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(model.volumes) { volume in
+                            HStack {
+                                Button {
+                                    model.volumePath = volume.volume
+                                } label: {
+                                    Text(volume.volume)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                }
+                                .buttonStyle(.plain)
+                                if let points = volume.mountPoints, !points.isEmpty {
+                                    Text("→ \(points.joined(separator: ", "))")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button("Unmount") { model.unmount(volume) }
+                                    .disabled(model.busy)
+                            }
+                        }
+                    }
+                    .padding(6)
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            }
+
+            DisclosureGroup("Log") {
+                ScrollView {
+                    Text(model.logText.isEmpty ? "No messages." : model.logText)
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(height: 110)
+            }
+
+            HStack {
                 Spacer()
-                Button("Quit") {
-                    NSApplication.shared.terminate(nil)
-                }
+                Button("Quit") { NSApplication.shared.terminate(nil) }
             }
         }
         .padding(18)
-        .onAppear {
-            model.requestInputMonitoringAtLaunch()
+        .onAppear { model.onAppear() }
+        .sheet(isPresented: $model.showCreate) {
+            CreateVolumeView(model: model)
         }
+        .sheet(isPresented: $model.showChange) {
+            ChangePasswordView(model: model)
+        }
+        .sheet(isPresented: $model.showPassword) {
+            PasswordView(model: model)
+        }
+    }
+
+    private var permissions: some View {
+        GroupBox("Permissions") {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Image(systemName: model.inputMonitoring ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .foregroundStyle(model.inputMonitoring ? .green : .orange)
+                    Text("Input Monitoring (YubiKey)")
+                    Spacer()
+                    Button("Open Settings") { model.openInputMonitoringSettings() }
+                    Button("Recheck") { model.recheckPermissions() }
+                    Button("Test slot 1") { model.testYubiKey() }
+                        .disabled(model.busy)
+                }
+                HStack {
+                    Image(systemName: "folder.badge.questionmark")
+                        .foregroundStyle(model.needsNetworkVolumes ? .orange : .secondary)
+                    Text(model.needsNetworkVolumes
+                         ? "Network Volumes is required by FUSE-T; enable it for YkVera."
+                         : "Files and Folders → Network Volumes (first mount/create)")
+                    Spacer()
+                    Button("Open Settings") { model.openFilesSettings() }
+                }
+                Text("Permissions are per app and per user account. Restart YkVera after changing them.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(6)
+        }
+    }
+}
+
+struct CreateVolumeView: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Create volume").font(.title3.bold())
+            Form {
+                HStack {
+                    TextField("File", text: $model.createPath)
+                    Button("Choose…") { model.chooseCreatePath() }
+                }
+                HStack {
+                    TextField("Size", text: $model.createSize)
+                        .frame(width: 90)
+                    Picker("Unit", selection: $model.createUnit) {
+                        Text("MB").tag("MB")
+                        Text("GB").tag("GB")
+                    }
+                    .labelsHidden()
+                    .frame(width: 90)
+                    TextField("PIM", text: $model.pim)
+                        .frame(width: 90)
+                }
+                Picker("Cipher", selection: $model.createCipher) {
+                    Text("AES").tag("aes")
+                    Text("Serpent").tag("serpent")
+                    Text("Twofish").tag("twofish")
+                }
+                Picker("Filesystem", selection: $model.createFS) {
+                    Text("APFS").tag("apfs")
+                    Text("HFS+").tag("hfs")
+                    Text("exFAT").tag("exfat")
+                }
+                TextField("Label", text: $model.createLabel)
+                Toggle("Quick format (skip encrypted-zero fill)", isOn: $model.createQuick)
+                Toggle("Container only (no filesystem)", isOn: $model.createNoFormat)
+                SecureField("Passphrase (optional)", text: $model.createPassphrase)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { model.showCreate = false }
+                Button("Create") { model.createVolume() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(model.busy)
+            }
+        }
+        .padding(18)
+        .frame(width: 560)
+    }
+}
+
+struct ChangePasswordView: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Change password").font(.title3.bold())
+            Form {
+                SecureField("Current passphrase (if any)", text: $model.changeCurrentPassphrase)
+                Picker("New passphrase", selection: $model.changeMode) {
+                    ForEach(ChangeMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.radioGroup)
+                if model.changeMode == .setNew {
+                    SecureField("New passphrase", text: $model.changeNewPassphrase)
+                    SecureField("Repeat new passphrase", text: $model.changeConfirmPassphrase)
+                }
+                TextField("New PIM (empty = keep)", text: $model.changeNewPIM)
+            }
+            Text("The current passphrase is kept unless you choose Set new or Remove.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button("Cancel") { model.showChange = false }
+                Button("Change") { model.changePassword() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(model.busy)
+            }
+        }
+        .padding(18)
+        .frame(width: 520)
+    }
+}
+
+struct PasswordView: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("VeraCrypt password").font(.title3.bold())
+            Text("Anyone with this password can open the volume.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            ScrollView(.horizontal) {
+                Text(model.password)
+                    .font(.system(.title3, design: .monospaced))
+                    .textSelection(.enabled)
+                    .padding(8)
+            }
+            .frame(height: 54)
+            .background(Color(nsColor: .textBackgroundColor))
+            .cornerRadius(6)
+            HStack {
+                Button("Copy") { model.copyPassword() }
+                Spacer()
+                Button("Close") {
+                    model.password = ""
+                    model.showPassword = false
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(18)
+        .frame(width: 560)
     }
 }
