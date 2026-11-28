@@ -24,8 +24,11 @@ gui/HelperRunner.swift  launches the Go helper, JSON/NDJSON, answers HID request
 gui/AppModel.swift      app state and actions (mount/create/password/permissions)
 gui/YkVeraApp.swift     SwiftUI views and sheets
 gui/Info.plist          bundle metadata (it.flare.ykvera)
+gui/AppIcon.icns        orange rounded square with a white "yK"
 gui/hidtest/main.swift  command-line HID harness, not bundled
 scripts/build-app.py    builds dist/YkVera.app (Go helper + Swift app + codesign)
+scripts/make-icon.swift draws the icon PNGs (run manually to change the design)
+scripts/make-icns.py    assembles gui/AppIcon.icns from the PNGs
 ```
 
 The bundled helper is called `ykvera-helper`, not `ykvera`: macOS volumes are
@@ -38,7 +41,8 @@ python3 scripts/build-app.py
 open dist/YkVera.app
 ```
 
-`build-app.py` signs ad-hoc by default. Ad-hoc signatures change on every build,
+`build-app.py` copies `gui/AppIcon.icns` into the bundle; if the icon is missing it
+regenerates it with `make-icon.swift` and `make-icns.py`. It signs ad-hoc by default. Ad-hoc signatures change on every build,
 so macOS may forget the Input Monitoring grant after a rebuild. For a stable
 signature, create a self-signed **Code Signing** certificate in Keychain Access
 (Certificate Assistant → Create a Certificate → Self Signed Root → Code Signing),

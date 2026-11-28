@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "dist" / "YkVera.app"
 CONTENTS = APP / "Contents"
 MACOS = CONTENTS / "MacOS"
+RESOURCES = CONTENTS / "Resources"
 GUI = ROOT / "gui"
 
 
@@ -97,6 +98,12 @@ def main() -> int:
         ]
     )
 
+    icon = GUI / "AppIcon.icns"
+    if not icon.exists():
+        run(["swift", "scripts/make-icon.swift"])
+        run([sys.executable, "scripts/make-icns.py"])
+    RESOURCES.mkdir(parents=True)
+    shutil.copy2(icon, RESOURCES / "AppIcon.icns")
     shutil.copy2(GUI / "Info.plist", CONTENTS / "Info.plist")
 
     if not args.no_sign:
