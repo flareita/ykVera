@@ -49,7 +49,8 @@ final class AppModel: ObservableObject {
 
     func testYubiKey() {
         guard !busy else { return }
-        let slot = self.slot
+        // Slot 2 is reserved on this YubiKey; the HID test always uses slot 1.
+        let slot = 1
         busy = true
         hidResponse = ""
         status = "Waiting for the YubiKey..."
@@ -112,17 +113,9 @@ struct ContentView: View {
                 .padding(6)
             }
 
-            GroupBox("YubiKey test") {
+            GroupBox("YubiKey test (slot 1)") {
                 HStack(spacing: 12) {
-                    Picker("Slot", selection: $model.slot) {
-                        Text("1").tag(1)
-                        Text("2").tag(2)
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(width: 96)
-                    .disabled(model.busy)
-
-                    Button(model.busy ? "Waiting…" : "Test slot \(model.slot)") {
+                    Button(model.busy ? "Waiting…" : "Test slot 1") {
                         model.testYubiKey()
                     }
                     .disabled(model.busy)

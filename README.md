@@ -32,7 +32,7 @@ volume is unlocked by the YubiKey like any other ykvera volume.
 
 ```
 salt (first 64 bytes of the volume, unencrypted)
-   │  YubiKey HMAC-SHA1, slot 2
+   │  YubiKey HMAC-SHA1, slot 1
    ▼
 20-byte response ──hex──► "3f9a…c1" (+ optional passphrase) = VeraCrypt password
    │  PBKDF2-SHA512 (500k iterations, or by PIM)
@@ -109,8 +109,8 @@ python3 scripts/build.py --help
 ## YubiKey setup
 
 ```sh
-# Generate a random HMAC-SHA1 secret in slot 2. Add --touch to require a tap.
-ykman otp chalresp --generate 2
+# Generate a random HMAC-SHA1 secret in slot 1. Add --touch to require a tap.
+ykman otp chalresp --generate 1
 ```
 
 **Make a backup key.** If the only key is lost, the volume is gone. Program the same
@@ -118,8 +118,8 @@ secret into two keys:
 
 ```sh
 SECRET=$(openssl rand -hex 20)
-ykman otp chalresp 2 "$SECRET"        # key 1
-ykman otp chalresp 2 "$SECRET"        # key 2 (swap keys and run again)
+ykman otp chalresp 1 "$SECRET"        # key 1
+ykman otp chalresp 1 "$SECRET"        # key 2 (swap keys and run again)
 unset SECRET                          # or write it down and store it offline
 ```
 

@@ -42,7 +42,7 @@ Aliases:
   ls = list
 
 Common flags:
-  -slot N         YubiKey slot holding the HMAC-SHA1 secret (default 2)
+  -slot N         YubiKey slot holding the HMAC-SHA1 secret (default 1)
   -passphrase[=V] append a passphrase to the response (prompted if V is omitted)
   -pim N          VeraCrypt PIM (default 0 = 500000 PBKDF2 iterations)
 
@@ -113,7 +113,7 @@ type keyFlags struct {
 }
 
 func (k *keyFlags) register(fs *flag.FlagSet) {
-	fs.IntVar(&k.slot, "slot", 2, "YubiKey slot (1 or 2)")
+	fs.IntVar(&k.slot, "slot", 1, "YubiKey slot (1 or 2)")
 	fs.Var(&k.passphrase, "passphrase", "append a passphrase (prompted; -passphrase=VALUE to pass it directly)")
 	fs.IntVar(&k.pim, "pim", 0, "VeraCrypt PIM")
 }
