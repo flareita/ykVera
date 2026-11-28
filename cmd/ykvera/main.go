@@ -73,6 +73,8 @@ func main() {
 		err = cmdBench()
 	case "__serve":
 		err = cmdServe(args)
+	case "__gui":
+		err = cmdGUI()
 	case "-h", "--help", "help":
 		fmt.Print(usage)
 	default:
@@ -260,6 +262,9 @@ func constant(pw []byte) vc.PasswordFunc {
 
 // ---- create ----
 
+// createProgress, if set, receives volume creation progress (used by __gui).
+var createProgress func(done, total int64)
+
 func cmdCreate(args []string) error {
 	fs := flag.NewFlagSet("create", flag.ExitOnError)
 	var k keyFlags
@@ -297,6 +302,9 @@ func cmdCreate(args []string) error {
 	err = vc.Create(path, vc.CreateOptions{
 		Size: n, PIM: k.pim, Quick: *quick, Cipher: ciph,
 		Progress: func(d, t int64) {
+			if createProgress != nil {
+				createProgress(d, t)
+			}
 			if pct := int(d * 100 / t); pct != lastPct {
 				lastPct = pct
 				fmt.Fprintf(os.Stderr, "\rWriting encrypted volume: %3d%%", pct)
@@ -602,21 +610,31 @@ func cmdPassword(args []string) error {
 		fs.Usage()
 		return errors.New("need exactly one FILE")
 	}
-	fn, done, err := k.passwordFunc(false)
+	pw, err := volumePassword(pos[0], k)
 	if err != nil {
 		return err
 	}
-	defer done()
-	var pw []byte
-	defer func() { clear(pw) }()
-	vol, err := vc.Open(pos[0], k.pim, true, capture(fn, &pw)) // verifies it actually opens
-	if err != nil {
-		return err
-	}
-	vol.Close()
+	defer clear(pw)
 	fmt.Fprintln(os.Stderr, "VeraCrypt password for this volume (anyone with it can open the volume):")
 	fmt.Println(string(pw))
 	return nil
+}
+
+// volumePassword opens the volume read-only and returns the password that
+// unlocked it. The caller owns and must clear the result.
+func volumePassword(path string, k keyFlags) ([]byte, error) {
+	fn, done, err := k.passwordFunc(false)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	var pw []byte
+	vol, err := vc.Open(path, k.pim, true, capture(fn, &pw))
+	if err != nil {
+		return nil, err
+	}
+	vol.Close()
+	return pw, nil
 }
 
 // ---- change-password ----
