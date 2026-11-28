@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 enum BuildInfo {
-    static let version = "0.2.0-slot1"
+    static let version = "0.2.1-slot1"
 }
 
 @main
@@ -12,7 +12,7 @@ struct YkVeraApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView(model: model)
-                .frame(minWidth: 720, minHeight: 620, alignment: .topLeading)
+                .frame(minWidth: 820, minHeight: 700, alignment: .topLeading)
         }
         .windowResizability(.contentSize)
         .commands {
@@ -28,16 +28,16 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Image(systemName: "key.fill")
-                Text("YkVera").font(.system(size: 24, weight: .bold))
+                Text("YkVera").font(.system(size: 28, weight: .bold))
                 Spacer()
                 Text("Build \(BuildInfo.version)")
-                    .font(.system(size: 13))
+                    .font(.system(size: 14))
                     .foregroundStyle(.secondary)
             }
 
             permissions
 
-            GroupBox("Volume") {
+            GroupBox {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         TextField("Path to a volume", text: $model.volumePath)
@@ -63,15 +63,19 @@ struct ContentView: View {
                         .textFieldStyle(.roundedBorder)
                 }
                 .padding(6)
+            } label: {
+                Text("Volume").font(.system(size: 17, weight: .semibold))
             }
 
             HStack(spacing: 10) {
+                Button("Create…") { model.openCreate() }
                 Button("Mount") { model.mount() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.orange)
                     .keyboardShortcut(.defaultAction)
                 Button("Unmount") { model.unmount() }
                 Button("Show password") { model.showPasswordAction() }
                 Button("Change password…") { model.openChangePassword() }
-                Button("Create…") { model.openCreate() }
                 Spacer()
                 Button("Refresh") { model.refresh() }
             }
@@ -87,12 +91,12 @@ struct ContentView: View {
             }
 
             Text(model.status)
-                .font(.system(size: 15))
+                .font(.system(size: 17))
                 .foregroundStyle(.secondary)
-                .lineLimit(4)
+                .lineLimit(5)
                 .textSelection(.enabled)
 
-            GroupBox("Mounted volumes") {
+            GroupBox {
                 if model.volumes.isEmpty {
                     Text("None.")
                         .foregroundStyle(.secondary)
@@ -112,7 +116,7 @@ struct ContentView: View {
                                 .buttonStyle(.plain)
                                 if let points = volume.mountPoints, !points.isEmpty {
                                     Text("→ \(points.joined(separator: ", "))")
-                                        .font(.system(size: 13))
+                                        .font(.system(size: 14))
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
@@ -123,16 +127,20 @@ struct ContentView: View {
                     }
                     .padding(6)
                 }
+            } label: {
+                Text("Mounted volumes").font(.system(size: 17, weight: .semibold))
             }
 
-            DisclosureGroup("Log") {
+            DisclosureGroup {
                 ScrollView {
                     Text(model.logText.isEmpty ? "No messages." : model.logText)
-                        .font(.system(size: 12, design: .monospaced))
+                        .font(.system(size: 13, design: .monospaced))
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .frame(height: 110)
+            } label: {
+                Text("Log").font(.system(size: 17, weight: .semibold))
             }
 
             HStack {
@@ -140,7 +148,7 @@ struct ContentView: View {
                 Button("Quit") { NSApplication.shared.terminate(nil) }
             }
         }
-        .font(.system(size: 14))
+        .font(.system(size: 16))
         .padding(18)
         .onAppear { model.onAppear() }
         .sheet(isPresented: $model.showCreate) {
@@ -155,7 +163,7 @@ struct ContentView: View {
     }
 
     private var permissions: some View {
-        GroupBox("Permissions") {
+        GroupBox {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Image(systemName: model.inputMonitoring ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
@@ -177,10 +185,12 @@ struct ContentView: View {
                     Button("Open Settings") { model.openFilesSettings() }
                 }
                 Text("Permissions are per app and per user account. Restart YkVera after changing them.")
-                    .font(.system(size: 13))
+                    .font(.system(size: 14))
                     .foregroundStyle(.secondary)
             }
             .padding(6)
+        } label: {
+            Text("Permissions").font(.system(size: 17, weight: .semibold))
         }
     }
 }
@@ -190,7 +200,7 @@ struct CreateVolumeView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Create volume").font(.system(size: 20, weight: .bold))
+            Text("Create volume").font(.system(size: 24, weight: .bold))
             Form {
                 HStack {
                     TextField("File", text: $model.createPath)
@@ -230,7 +240,7 @@ struct CreateVolumeView: View {
                     ProgressView().controlSize(.small)
                 }
                 Text(model.status)
-                    .font(.system(size: 13))
+                    .font(.system(size: 14))
                     .foregroundStyle(.secondary)
             }
             HStack {
@@ -241,9 +251,9 @@ struct CreateVolumeView: View {
                     .disabled(model.busy)
             }
         }
-        .font(.system(size: 14))
+        .font(.system(size: 16))
         .padding(18)
-        .frame(width: 560)
+        .frame(width: 620)
     }
 }
 
@@ -252,7 +262,7 @@ struct ChangePasswordView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Change password").font(.system(size: 20, weight: .bold))
+            Text("Change password").font(.system(size: 24, weight: .bold))
             Form {
                 SecureField("Current passphrase (if any)", text: $model.changeCurrentPassphrase)
                 Picker("New passphrase", selection: $model.changeMode) {
@@ -268,12 +278,12 @@ struct ChangePasswordView: View {
                 TextField("New PIM (empty = keep)", text: $model.changeNewPIM)
             }
             Text("The current passphrase is kept unless you choose Set new or Remove.")
-                .font(.system(size: 13))
+                .font(.system(size: 14))
                 .foregroundStyle(.secondary)
             if model.busy {
                 ProgressView().controlSize(.small)
                 Text(model.status)
-                    .font(.system(size: 13))
+                    .font(.system(size: 14))
                     .foregroundStyle(.secondary)
             }
             HStack {
@@ -284,9 +294,9 @@ struct ChangePasswordView: View {
                     .disabled(model.busy)
             }
         }
-        .font(.system(size: 14))
+        .font(.system(size: 16))
         .padding(18)
-        .frame(width: 520)
+        .frame(width: 580)
     }
 }
 
@@ -295,13 +305,13 @@ struct PasswordView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("VeraCrypt password").font(.system(size: 20, weight: .bold))
+            Text("VeraCrypt password").font(.system(size: 24, weight: .bold))
             Text("Anyone with this password can open the volume.")
-                .font(.system(size: 13))
+                .font(.system(size: 14))
                 .foregroundStyle(.secondary)
             ScrollView(.horizontal) {
                 Text(model.password)
-                    .font(.system(size: 20, design: .monospaced))
+                    .font(.system(size: 22, design: .monospaced))
                     .textSelection(.enabled)
                     .padding(8)
             }
@@ -318,8 +328,8 @@ struct PasswordView: View {
                 .keyboardShortcut(.defaultAction)
             }
         }
-        .font(.system(size: 14))
+        .font(.system(size: 16))
         .padding(18)
-        .frame(width: 560)
+        .frame(width: 620)
     }
 }
