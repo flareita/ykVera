@@ -37,7 +37,7 @@ Usage:
 
 Common flags:
   -slot N         YubiKey slot holding the HMAC-SHA1 secret (default 2)
-  -passphrase     also ask for a passphrase (appended to the YubiKey response)
+  -passphrase[=V] append a passphrase to the response (prompted if V is omitted)
   -pim N          VeraCrypt PIM (default 0 = 500000 PBKDF2 iterations)
 
 Run "ykvera <command> -h" for command flags.
@@ -82,35 +82,63 @@ func main() {
 
 type keyFlags struct {
 	slot       int
-	passphrase bool
+	passphrase optionalValue
 	pim        int
 }
 
 func (k *keyFlags) register(fs *flag.FlagSet) {
 	fs.IntVar(&k.slot, "slot", 2, "YubiKey slot (1 or 2)")
-	fs.BoolVar(&k.passphrase, "passphrase", false, "also ask for a passphrase")
+	fs.Var(&k.passphrase, "passphrase", "append a passphrase (prompted; -passphrase=VALUE to pass it directly)")
 	fs.IntVar(&k.pim, "pim", 0, "VeraCrypt PIM")
 }
+
+// optionalValue is a flag that can be given bare or as -name=VALUE. The flag
+// package calls Set("true") for a bare flag, so "true" and "" mean "no inline
+// value" (prompt for the passphrase). -name=false disables the option, as a
+// plain boolean flag did before.
+type optionalValue struct {
+	value string
+	set   bool
+}
+
+// String never returns the passphrase itself, so it cannot leak through help
+// or error messages.
+func (o *optionalValue) String() string {
+	if o.set {
+		return "set"
+	}
+	return ""
+}
+
+func (o *optionalValue) Set(v string) error {
+	o.value = v
+	o.set = true
+	return nil
+}
+
+// IsBoolFlag makes the flag package accept the option without a value.
+func (o *optionalValue) IsBoolFlag() bool { return true }
+
+// enabled reports whether the option was given and not explicitly disabled.
+func (o *optionalValue) enabled() bool { return o.set && o.value != "false" }
+
+// inline returns the value supplied as -name=VALUE. Bare and empty forms ask
+// for the passphrase instead.
+func (o *optionalValue) inline() (string, bool) {
+	if o.enabled() && o.value != "" && o.value != "true" {
+		return o.value, true
+	}
+	return "", false
+}
+
+type secretReader func(prompt string) ([]byte, error)
 
 // passwordFunc returns a vc.PasswordFunc that asks the YubiKey, using the
 // header salt as the challenge. The passphrase (if any) is asked once.
 func (k *keyFlags) passwordFunc(confirm bool) (vc.PasswordFunc, func(), error) {
-	var phrase []byte
-	if k.passphrase {
-		var err error
-		if phrase, err = readSecret("Passphrase: "); err != nil {
-			return nil, nil, err
-		}
-		if confirm {
-			again, err := readSecret("Repeat passphrase: ")
-			if err != nil {
-				return nil, nil, err
-			}
-			if string(again) != string(phrase) {
-				return nil, nil, errors.New("passphrases do not match")
-			}
-			clear(again)
-		}
+	phrase, err := k.passphraseBytes(confirm, readSecret)
+	if err != nil {
+		return nil, nil, err
 	}
 	fn := func(salt []byte) ([]byte, error) {
 		fmt.Fprintf(os.Stderr, "Asking YubiKey (slot %d)...\n", k.slot)
@@ -125,6 +153,36 @@ func (k *keyFlags) passwordFunc(confirm bool) (vc.PasswordFunc, func(), error) {
 		return pw, nil
 	}
 	return fn, func() { clear(phrase) }, nil
+}
+
+// passphraseBytes returns the passphrase configured by -passphrase. A bare
+// -passphrase (or -passphrase=) prompts for it; an inline -passphrase=VALUE is
+// used as-is without prompting, so scripts can avoid a terminal.
+func (k *keyFlags) passphraseBytes(confirm bool, read secretReader) ([]byte, error) {
+	if !k.passphrase.enabled() {
+		return nil, nil
+	}
+	if v, ok := k.passphrase.inline(); ok {
+		return []byte(v), nil
+	}
+	phrase, err := read("Passphrase: ")
+	if err != nil {
+		return nil, err
+	}
+	if confirm {
+		again, err := read("Repeat passphrase: ")
+		if err != nil {
+			clear(phrase)
+			return nil, err
+		}
+		if string(again) != string(phrase) {
+			clear(phrase)
+			clear(again)
+			return nil, errors.New("passphrases do not match")
+		}
+		clear(again)
+	}
+	return phrase, nil
 }
 
 func readSecret(prompt string) ([]byte, error) {
@@ -547,10 +605,10 @@ func cmdPasswd(args []string) error {
 	if *newPassphrase && *noNewPassphrase {
 		return errors.New("-new-passphrase and -no-new-passphrase are mutually exclusive")
 	}
-	if *oldStdin && k.passphrase {
+	if *oldStdin && k.passphrase.enabled() {
 		return errors.New("-old-password-stdin cannot be combined with -passphrase")
 	}
-	if k.passphrase && !*newPassphrase && !*noNewPassphrase {
+	if k.passphrase.enabled() && !*newPassphrase && !*noNewPassphrase {
 		return errors.New("refusing to drop the current passphrase: pass -new-passphrase or -no-new-passphrase")
 	}
 	if k.pim < 0 || k.pim > vc.MaxPIM {
@@ -591,7 +649,10 @@ func cmdPasswd(args []string) error {
 	}
 	defer oldDone()
 
-	nk := keyFlags{slot: k.slot, passphrase: *newPassphrase, pim: np}
+	nk := keyFlags{slot: k.slot, pim: np}
+	if *newPassphrase {
+		nk.passphrase = optionalValue{value: "true", set: true}
+	}
 	newFn, newDone, err := nk.passwordFunc(true)
 	if err != nil {
 		return err

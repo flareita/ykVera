@@ -1,0 +1,193 @@
+package main
+
+import (
+	"errors"
+	"flag"
+	"reflect"
+	"testing"
+)
+
+func TestPassphraseFlagParsing(t *testing.T) {
+	tests := []struct {
+		name     string
+		args     []string
+		enabled  bool
+		inline   string
+		hasValue bool
+		wantPos  []string
+	}{
+		{
+			name:    "bare before FILE",
+			args:    []string{"-passphrase", "vault.hc"},
+			enabled: true,
+			wantPos: []string{"vault.hc"},
+		},
+		{
+			name:    "bare after FILE",
+			args:    []string{"vault.hc", "-passphrase"},
+			enabled: true,
+			wantPos: []string{"vault.hc"},
+		},
+		{
+			name:     "inline value",
+			args:     []string{"-passphrase=s3cret", "vault.hc"},
+			enabled:  true,
+			inline:   "s3cret",
+			hasValue: true,
+			wantPos:  []string{"vault.hc"},
+		},
+		{
+			name:     "inline value after FILE",
+			args:     []string{"vault.hc", "-passphrase=s3cret"},
+			enabled:  true,
+			inline:   "s3cret",
+			wantPos:  []string{"vault.hc"},
+			hasValue: true,
+		},
+		{
+			name:    "empty inline value prompts",
+			args:    []string{"-passphrase=", "vault.hc"},
+			enabled: true,
+			wantPos: []string{"vault.hc"},
+		},
+		{
+			name:    "explicit false disables",
+			args:    []string{"-passphrase=false", "vault.hc"},
+			wantPos: []string{"vault.hc"},
+		},
+		{
+			name:    "absent",
+			args:    []string{"vault.hc"},
+			wantPos: []string{"vault.hc"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fs := flag.NewFlagSet("mount", flag.ContinueOnError)
+			var k keyFlags
+			k.register(fs)
+			pos := parseInterspersed(fs, tt.args)
+
+			if got := k.passphrase.enabled(); got != tt.enabled {
+				t.Errorf("enabled = %v, want %v", got, tt.enabled)
+			}
+			value, hasValue := k.passphrase.inline()
+			if hasValue != tt.hasValue || value != tt.inline {
+				t.Errorf("inline = (%q, %v), want (%q, %v)", value, hasValue, tt.inline, tt.hasValue)
+			}
+			if tt.hasValue && k.passphrase.String() == tt.inline {
+				t.Errorf("String() leaks the passphrase %q", tt.inline)
+			}
+			if !reflect.DeepEqual(pos, tt.wantPos) {
+				t.Errorf("positional args = %q, want %q", pos, tt.wantPos)
+			}
+		})
+	}
+}
+
+func TestBarePassphraseDoesNotEatFile(t *testing.T) {
+	fs := flag.NewFlagSet("mount", flag.ContinueOnError)
+	var k keyFlags
+	k.register(fs)
+
+	// This is the regression: a value-taking flag would consume vault.hc as
+	// the passphrase and leave the command without a FILE.
+	pos := parseInterspersed(fs, []string{"-passphrase", "vault.hc"})
+	if !k.passphrase.enabled() {
+		t.Fatal("-passphrase was not enabled")
+	}
+	if len(pos) != 1 || pos[0] != "vault.hc" {
+		t.Fatalf("positional args = %q, want [vault.hc]", pos)
+	}
+}
+
+func TestPassphraseValue(t *testing.T) {
+	tests := []struct {
+		name       string
+		passphrase optionalValue
+		confirm    bool
+		prompts    []string
+		want       string
+	}{
+		{
+			name:       "bare prompts once",
+			passphrase: optionalValue{value: "true", set: true},
+			confirm:    false,
+			prompts:    []string{"Passphrase: "},
+			want:       "hunter2",
+		},
+		{
+			name:       "bare prompts twice when confirming",
+			passphrase: optionalValue{value: "true", set: true},
+			confirm:    true,
+			prompts:    []string{"Passphrase: ", "Repeat passphrase: "},
+			want:       "hunter2",
+		},
+		{
+			name:       "empty inline prompts",
+			passphrase: optionalValue{value: "", set: true},
+			confirm:    false,
+			prompts:    []string{"Passphrase: "},
+			want:       "hunter2",
+		},
+		{
+			name:       "inline value does not prompt",
+			passphrase: optionalValue{value: "hunter2", set: true},
+			confirm:    true,
+			want:       "hunter2",
+		},
+		{
+			name:       "explicit false does not prompt",
+			passphrase: optionalValue{value: "false", set: true},
+			confirm:    true,
+			want:       "",
+		},
+		{
+			name: "absent does not prompt",
+			want: "",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			k := keyFlags{passphrase: tt.passphrase}
+			var prompts []string
+			read := func(prompt string) ([]byte, error) {
+				prompts = append(prompts, prompt)
+				return []byte("hunter2"), nil
+			}
+			got, err := k.passphraseBytes(tt.confirm, read)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer clear(got)
+			if string(got) != tt.want {
+				t.Errorf("passphrase = %q, want %q", got, tt.want)
+			}
+			if !reflect.DeepEqual(prompts, tt.prompts) {
+				t.Errorf("prompts = %q, want %q", prompts, tt.prompts)
+			}
+		})
+	}
+}
+
+func TestPassphraseConfirmationMismatch(t *testing.T) {
+	answers := []string{"one", "two"}
+	read := func(string) ([]byte, error) {
+		answer := answers[0]
+		answers = answers[1:]
+		return []byte(answer), nil
+	}
+	k := keyFlags{passphrase: optionalValue{value: "true", set: true}}
+	if _, err := k.passphraseBytes(true, read); err == nil || err.Error() != "passphrases do not match" {
+		t.Fatalf("got %v, want passphrase mismatch", err)
+	}
+}
+
+func TestPassphraseReadError(t *testing.T) {
+	wantErr := errors.New("no terminal")
+	k := keyFlags{passphrase: optionalValue{value: "true", set: true}}
+	read := func(string) ([]byte, error) { return nil, wantErr }
+	if _, err := k.passphraseBytes(false, read); !errors.Is(err, wantErr) {
+		t.Fatalf("got %v, want %v", err, wantErr)
+	}
+}

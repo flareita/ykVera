@@ -118,8 +118,10 @@ ykvera unmount ~/vault.hc                                  # or /Volumes/Vault, 
 Flags shared by `create`, `mount`, `passwd` and `password`:
 
 - `-slot 1|2`
-- `-passphrase`: also prompt for a passphrase, which is appended to the response. This
-  gives two factors.
+- `-passphrase[=VALUE]`: append a passphrase to the response. This gives two factors.
+  With no value (or `-passphrase=`), ykvera prompts for it. `-passphrase=VALUE` skips
+  the prompt for non-interactive use, but the value is visible in the process list and
+  shell history, so prefer the prompt when a terminal is available.
 - `-pim N`
 
 `create` flags:
