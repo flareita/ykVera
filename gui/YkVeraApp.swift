@@ -28,7 +28,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Image(systemName: "key.fill")
-                Text("YkVera").font(.system(size: 28, weight: .bold))
+                Text("ykVera").font(.system(size: 28, weight: .bold))
                 Spacer()
                 Text("Build \(BuildInfo.version)")
                     .font(.system(size: 14))
@@ -179,12 +179,12 @@ struct ContentView: View {
                     Image(systemName: "folder.badge.questionmark")
                         .foregroundStyle(model.needsNetworkVolumes ? .orange : .secondary)
                     Text(model.needsNetworkVolumes
-                         ? "Network Volumes is required by FUSE-T; enable it for YkVera."
+                         ? "Network Volumes is required by FUSE-T; enable it for ykVera."
                          : "Files and Folders → Network Volumes (first mount/create)")
                     Spacer()
                     Button("Open Settings") { model.openFilesSettings() }
                 }
-                Text("Permissions are per app and per user account. Restart YkVera after changing them.")
+                Text("Permissions are per app and per user account. Restart ykVera after changing them.")
                     .font(.system(size: 14))
                     .foregroundStyle(.secondary)
             }

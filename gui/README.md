@@ -1,7 +1,7 @@
-# YkVera.app
+# ykVera.app
 
 Superminimal native macOS frontend for ykvera. It exists mainly so macOS grants
-**Input Monitoring** to YkVera itself instead of the terminal: the Swift app talks
+**Input Monitoring** to ykVera itself instead of the terminal: the Swift app talks
 to the YubiKey over IOKit HID, while the bundled Go helper does the VeraCrypt work.
 
 ## What it does
@@ -11,7 +11,7 @@ to the YubiKey over IOKit HID, while the bundled Go helper does the VeraCrypt wo
 - Show the recovery password and change the password/PIM/passphrase.
 - Slot 1 is the default; slot 2 remains selectable but is reserved on this YubiKey.
 - Input Monitoring, FUSE-T Network Volumes, and YubiKey test helpers.
-- The app logs launch/permission/operation failures to `~/Library/Logs/YkVera.log`.
+- The app logs launch/permission/operation failures to `~/Library/Logs/ykVera.log`.
 
 The Swift app owns the YubiKey HID interface (so macOS grants Input Monitoring to
 the app, not the terminal); the bundled Go helper does the VeraCrypt work.
@@ -26,19 +26,19 @@ gui/YkVeraApp.swift     SwiftUI views and sheets
 gui/Info.plist          bundle metadata (it.flare.ykvera)
 gui/AppIcon.icns        orange rounded square with a white "yK"
 gui/hidtest/main.swift  command-line HID harness, not bundled
-scripts/build-app.py    builds dist/YkVera.app (Go helper + Swift app + codesign)
+scripts/build-app.py    builds dist/ykVera.app (Go helper + Swift app + codesign)
 scripts/make-icon.swift draws the icon PNGs (run manually to change the design)
 scripts/make-icns.py    assembles gui/AppIcon.icns from the PNGs
 ```
 
 The bundled helper is called `ykvera-helper`, not `ykvera`: macOS volumes are
-case-insensitive, so `ykvera` and the app executable `YkVera` would collide.
+case-insensitive, so `ykvera` and the app executable `ykVera` would collide.
 
 ## Build and run
 
 ```sh
 python3 scripts/build-app.py
-open dist/YkVera.app
+open dist/ykVera.app
 ```
 
 `build-app.py` copies `gui/AppIcon.icns` into the bundle; if the icon is missing it
@@ -67,7 +67,7 @@ macOS grants these per app **and per user account**:
   a permission failure.
 - **Local Network** — only if FUSE-T is switched to its SMB backend.
 
-Restart YkVera after changing permissions.
+Restart ykVera after changing permissions.
 
 ## JSON protocol
 
@@ -113,7 +113,7 @@ Final response:
 ```sh
 swiftc -O -o /tmp/yk-helpertest gui/YubiKeyHID.swift gui/HelperRunner.swift \
   gui/helpertest/main.swift -framework IOKit -framework Foundation
-/tmp/yk-helpertest dist/YkVera.app/Contents/MacOS/ykvera-helper
+/tmp/yk-helpertest dist/ykVera.app/Contents/MacOS/ykvera-helper
 ```
 
 It runs the `list` action through the same process/JSON plumbing as the app.

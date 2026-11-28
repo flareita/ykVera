@@ -64,7 +64,7 @@ final class AppModel: ObservableObject {
 
     private var runner: HelperRunner?
     private let logURL = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Logs/YkVera.log")
+        .appendingPathComponent("Library/Logs/ykVera.log")
 
     // MARK: Permissions
 

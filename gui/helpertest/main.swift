@@ -8,7 +8,7 @@ import Foundation
 
 let helper = CommandLine.arguments.count > 1
     ? CommandLine.arguments[1]
-    : "dist/YkVera.app/Contents/MacOS/ykvera-helper"
+    : "dist/ykVera.app/Contents/MacOS/ykvera-helper"
 let runner = HelperRunner(helperURL: URL(fileURLWithPath: helper))
 let done = DispatchSemaphore(value: 0)
 

@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-// Draws the YkVera app icon: an orange rounded square with a white "yK".
+// Draws the ykVera app icon: an orange rounded square with a white "yK".
 // Run from the repository root:
 //   swift scripts/make-icon.swift
 // It writes dist/icon-1024.png and gui/AppIcon.icns.

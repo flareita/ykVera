@@ -18,7 +18,7 @@ enum YubiKeyError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .permissionDenied:
-            return "macOS denied access to the YubiKey (Input Monitoring permission). Grant it to YkVera in System Settings > Privacy & Security > Input Monitoring, then restart the app."
+            return "macOS denied access to the YubiKey (Input Monitoring permission). Grant it to ykVera in System Settings > Privacy & Security > Input Monitoring, then restart the app."
         case .noKey:
             return "No YubiKey found. Enable its OTP interface and plug it in."
         case .multipleKeys:

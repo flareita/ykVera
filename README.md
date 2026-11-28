@@ -116,7 +116,7 @@ is the default. Build it with:
 
 ```sh
 python3 scripts/build-app.py
-open dist/YkVera.app
+open dist/ykVera.app
 ```
 
 See `gui/README.md` for permissions, the self-signed certificate setup, the JSON

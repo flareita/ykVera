@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build YkVera.app: SwiftUI frontend plus the bundled Go helper.
+"""Build ykVera.app: SwiftUI frontend plus the bundled Go helper.
 
     python3 scripts/build-app.py
     python3 scripts/build-app.py --identity "YkVera Self Signed"
@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-APP = ROOT / "dist" / "YkVera.app"
+APP = ROOT / "dist" / "ykVera.app"
 CONTENTS = APP / "Contents"
 MACOS = CONTENTS / "MacOS"
 RESOURCES = CONTENTS / "Resources"
@@ -44,7 +44,7 @@ def main() -> int:
     args = parser.parse_args()
 
     if sys.platform != "darwin":
-        print("error: YkVera.app is macOS-only", file=sys.stderr)
+        print("error: ykVera.app is macOS-only", file=sys.stderr)
         return 1
     swift = shutil.which("swiftc")
     if not swift:
@@ -62,7 +62,7 @@ def main() -> int:
     build_dir = ROOT / "dist" / ".swift-build"
     shutil.rmtree(build_dir, ignore_errors=True)
     build_dir.mkdir(parents=True)
-    swift_out = build_dir / "YkVera"
+    swift_out = build_dir / "ykVera"
     swift_cmd = [
         swift,
         "-O",
@@ -80,12 +80,12 @@ def main() -> int:
         "IOKit",
     ]
     run(swift_cmd)
-    shutil.copy2(swift_out, MACOS / "YkVera")
+    shutil.copy2(swift_out, MACOS / "ykVera")
 
     # Build the helper after Swift: swiftc clears the directory containing its
     # -o path when that path is inside an app bundle.
     # Use a distinct name: macOS volumes are case-insensitive, so "ykvera" and
-    # the app executable "YkVera" are the same file.
+    # the app executable "ykVera" are the same file.
     run(
         [
             "go",
