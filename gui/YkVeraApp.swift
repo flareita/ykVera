@@ -2,7 +2,13 @@ import SwiftUI
 import AppKit
 
 enum BuildInfo {
-    static let version = "0.3.3-slot1"
+    static let version = "0.3.4-slot1"
+}
+
+enum Brand {
+    static let brown = Color(red: 0.61, green: 0.39, blue: 0.25)
+    static let brownBorder = Color(red: 0.38, green: 0.23, blue: 0.13).opacity(0.7)
+    static let orange = Color.orange
 }
 
 @main
@@ -37,6 +43,7 @@ struct ContentView: View {
             footer
         }
         .padding(20)
+        .padding(.bottom, 2)
         .frame(width: 700, alignment: .topLeading)
         .background(Color(nsColor: .windowBackgroundColor))
         .font(.system(size: 15))
@@ -198,8 +205,11 @@ struct ContentView: View {
                                 }
                                 Spacer()
                                 Button("Unmount") { model.unmount(volume) }
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(Brand.brown)
                                     .controlSize(.small)
                                     .disabled(model.busy)
+                                    .padding(.bottom, 2)
                             }
                             Divider()
                         }
@@ -286,14 +296,6 @@ struct DashboardButtonStyle: ButtonStyle {
     let prominent: Bool
     @Environment(\.isEnabled) private var isEnabled
 
-    private var buttonBrown: Color {
-        Color(red: 0.66, green: 0.43, blue: 0.28)
-    }
-
-    private var buttonBrownBorder: Color {
-        Color(red: 0.43, green: 0.27, blue: 0.16).opacity(0.65)
-    }
-
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .padding(.horizontal, 12)
@@ -320,12 +322,12 @@ struct DashboardButtonStyle: ButtonStyle {
 
     private var background: Color {
         guard isEnabled else { return Color(nsColor: .quaternaryLabelColor).opacity(0.18) }
-        return prominent ? .orange : buttonBrown
+        return prominent ? Brand.orange : Brand.brown
     }
 
     private var border: Color {
         guard isEnabled else { return Color.primary.opacity(0.10) }
-        return prominent ? Color.orange.opacity(0.75) : buttonBrownBorder
+        return prominent ? Brand.orange.opacity(0.75) : Brand.brownBorder
     }
 }
 
