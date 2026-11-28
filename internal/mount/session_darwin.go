@@ -128,16 +128,12 @@ func (f *imageFS) sync() int {
 	return 0
 }
 
-// fuseOptions mirrors what VeraCrypt passes on macOS.
+// fuseOptions mirrors what VeraCrypt passes on macOS. FUSE-T defaults to its
+// NFS backend; a different backend can be selected with
+// YKVERA_FUSE_OPTS="-o backend=smb" (its SMB backend needs Local Network
+// permission on recent macOS versions).
 func fuseOptions() []string {
 	opts := []string{"-o", "noping_diskarb", "-o", "nobrowse"}
-	_, macfuse := os.Stat("/usr/local/lib/libfuse.2.dylib")
-	_, fuset := os.Stat("/usr/local/lib/libfuse-t.dylib")
-	if macfuse != nil && fuset == nil { // cgofuse prefers macFUSE when both exist
-		// FUSE-T's default NFS backend is subject to the "Network Volumes"
-		// privacy prompt; VeraCrypt uses the SMB backend for the same reason.
-		opts = append(opts, "-o", "backend=smb", "-o", "nonamedattr", "-o", "rwsize=262144")
-	}
 	if os.Geteuid() == 0 {
 		opts = append(opts, "-o", "allow_other")
 	}
@@ -145,6 +141,19 @@ func fuseOptions() []string {
 		opts = append(opts, strings.Fields(extra)...)
 	}
 	return opts
+}
+
+// fuseTHint explains the permission FUSE-T needs when hdiutil cannot read the
+// image. FUSE-T exposes the image as an NFS volume, and macOS gates access to
+// it per user account (and per terminal app).
+func fuseTHint() string {
+	if _, err := os.Stat("/usr/local/lib/libfuse-t.dylib"); err != nil {
+		return ""
+	}
+	if _, err := os.Stat("/usr/local/lib/libfuse.2.dylib"); err == nil {
+		return "" // cgofuse prefers macFUSE when both are installed
+	}
+	return "\n\nhint: FUSE-T serves the image as a network volume; allow \"Network Volumes\" for your terminal in System Settings > Privacy & Security > Files and Folders, then restart the terminal."
 }
 
 // AttachOptions control how the decrypted image is attached.
@@ -155,13 +164,14 @@ type AttachOptions struct {
 
 // Session is a volume being served over FUSE and attached with hdiutil.
 type Session struct {
-	vol      *vc.Volume
-	host     *fuse.FileSystemHost
-	fs       *imageFS
-	fuseDir  string
-	mounted  chan error // result of host.Mount once it returns
-	Dev      string     // whole-disk device, e.g. /dev/disk5
-	Entities []Entity
+	vol       *vc.Volume
+	host      *fuse.FileSystemHost
+	fs        *imageFS
+	fuseDir   string
+	mountDone chan struct{} // closed when host.Mount returns
+	mountErr  error         // valid once mountDone is closed
+	Dev       string        // whole-disk device, e.g. /dev/disk5
+	Entities  []Entity
 }
 
 // Start serves vol over FUSE and attaches it. On error, vol is left open.
@@ -176,32 +186,40 @@ func Start(vol *vc.Volume, opt AttachOptions) (*Session, error) {
 	}
 	host := fuse.NewFileSystemHost(fs)
 	host.SetDirectIO(true) // no kernel page cache between hdiutil and the volume
-	s := &Session{vol: vol, host: host, fs: fs, fuseDir: dir, mounted: make(chan error, 1)}
+	s := &Session{vol: vol, host: host, fs: fs, fuseDir: dir, mountDone: make(chan struct{})}
 
 	go func() {
+		var err error
 		defer func() {
 			if r := recover(); r != nil { // cgofuse panics when no FUSE library is found
-				s.mounted <- fmt.Errorf("%v: install FUSE-T (https://www.fuse-t.org) or macFUSE", r)
+				err = fmt.Errorf("%v: install FUSE-T (https://www.fuse-t.org) or macFUSE", r)
 			}
+			s.mountErr = err
+			close(s.mountDone)
 		}()
 		if !host.Mount(dir, fuseOptions()) {
-			s.mounted <- errors.New("FUSE mount failed (see messages above)")
-			return
+			err = errors.New("FUSE mount failed (see messages above)")
 		}
-		s.mounted <- nil
 	}()
 
 	select {
 	case <-fs.ready:
-	case err := <-s.mounted:
+	case <-s.mountDone:
 		os.Remove(dir)
-		if err == nil {
-			err = errors.New("FUSE exited before it was ready")
+		if s.mountErr == nil {
+			s.mountErr = errors.New("FUSE exited before it was ready")
 		}
-		return nil, err
+		return nil, s.mountErr
 	case <-time.After(30 * time.Second):
 		host.Unmount()
 		return nil, errors.New("timed out waiting for the FUSE mount")
+	}
+
+	// cgofuse calls Init (and closes fs.ready) before FUSE-T's NFS/SMB backend
+	// has finished mounting, so wait for the image before hdiutil opens it.
+	if err := s.waitImage(15 * time.Second); err != nil {
+		s.stopFUSE()
+		return nil, err
 	}
 
 	if err := s.attach(opt); err != nil {
@@ -209,6 +227,29 @@ func Start(vol *vc.Volume, opt AttachOptions) (*Session, error) {
 		return nil, err
 	}
 	return s, nil
+}
+
+// waitImage waits until the FUSE filesystem actually serves volume.img.
+func (s *Session) waitImage(timeout time.Duration) error {
+	img := filepath.Join(s.fuseDir, imageName)
+	deadline := time.Now().Add(timeout)
+	for {
+		if _, err := os.Stat(img); err == nil {
+			return nil
+		}
+		select {
+		case <-s.mountDone:
+			if s.mountErr != nil {
+				return s.mountErr
+			}
+			return errors.New("FUSE exited before the volume image became available")
+		default:
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("FUSE mount did not expose %s within %s: check FUSE-T/macFUSE permissions (Local Network/Network Volumes); FUSE-T logs to ~/Library/Logs/fuse-t/fuse-t.log, and the backend can be overridden with YKVERA_FUSE_OPTS", imageName, timeout)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 func (s *Session) attach(opt AttachOptions) error {
@@ -225,11 +266,12 @@ func (s *Session) attach(opt AttachOptions) error {
 	}
 	out, err := exec.Command("/usr/bin/hdiutil", args...).Output()
 	if err != nil {
+		hint := fuseTHint()
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {
-			return fmt.Errorf("hdiutil attach: %v: %s", err, strings.TrimSpace(string(ee.Stderr)))
+			return fmt.Errorf("hdiutil attach: %v: %s%s", err, strings.TrimSpace(string(ee.Stderr)), hint)
 		}
-		return fmt.Errorf("hdiutil attach: %w", err)
+		return fmt.Errorf("hdiutil attach: %w%s", err, hint)
 	}
 	es, err := parseEntities(out)
 	if err != nil {
@@ -277,14 +319,13 @@ func Detach(dev string, force bool) error {
 
 func (s *Session) stopFUSE() error {
 	s.host.Unmount()
-	var err error
 	select {
-	case err = <-s.mounted:
+	case <-s.mountDone:
 	case <-time.After(30 * time.Second):
-		err = errors.New("FUSE did not shut down")
+		return errors.New("FUSE did not shut down")
 	}
 	os.Remove(s.fuseDir)
-	return err
+	return s.mountErr
 }
 
 // Close detaches the image if still attached, stops FUSE and closes the volume.

@@ -49,8 +49,9 @@ FUSE (FUSE-T or macFUSE): private dir/volume.img ◄─┘  (decrypted, raw)
   you don't have to keep any extra file next to it. `create` writes the backup header
   with the same salt, so the same YubiKey response also opens the backup header.
 - **Mounting works the way VeraCrypt does it on macOS:** a FUSE filesystem serves the
-  decrypted image and `hdiutil` attaches it as a raw disk. The FUSE options are taken
-  from VeraCrypt's own macOS code.
+  decrypted image and `hdiutil` attaches it as a raw disk. ykvera waits for the image
+  to appear before attaching it: FUSE-T's mount is asynchronous, and attaching too
+  early makes `hdiutil` fail with "file or directory does not exist".
 - `mount` returns once the volume is mounted. A detached `ykvera __serve` process keeps
   serving FUSE until you run `ykvera unmount` or eject the disk in Finder.
 - `unmount` runs `hdiutil detach` first and stops FUSE afterwards. If the volume is busy,
@@ -62,11 +63,30 @@ FUSE (FUSE-T or macFUSE): private dir/volume.img ◄─┘  (decrypted, raw)
 - macOS with Xcode Command Line Tools (`xcode-select --install`). cgo needs clang.
 - Go 1.27.1 or newer.
 - **FUSE-T** (https://www.fuse-t.org) or **macFUSE**. FUSE-T needs no kernel
-  extension. cgofuse loads macFUSE if both are installed.
+  extension. cgofuse loads macFUSE if both are installed. FUSE-T defaults to its NFS
+  backend; macOS may ask for access to network volumes the first time, allow it. Use
+  `YKVERA_FUSE_OPTS="-o backend=smb"` to select FUSE-T's SMB backend instead (it needs
+  Local Network permission).
 - A YubiKey with the OTP application enabled and a slot set up for HMAC-SHA1.
 
 hidapi is bundled through `github.com/sstallion/go-hid`, so there is nothing to install
 from Homebrew.
+
+### Permissions on macOS
+
+macOS grants these permissions **per user account** (and per terminal app), so an
+account where ykvera works does not authorize another account:
+
+- **Input Monitoring**: needed to talk to the YubiKey over HID. System Settings →
+  Privacy & Security → Input Monitoring → enable your terminal.
+- **Network Volumes**: needed by FUSE-T, which exposes the decrypted image as an NFS
+  volume. System Settings → Privacy & Security → Files and Folders → your terminal →
+  enable "Network Volumes". Without it, `hdiutil` fails with "operation not permitted"
+  or "file or directory does not exist".
+- **Local Network**: only if you switch FUSE-T to its SMB backend with
+  `YKVERA_FUSE_OPTS="-o backend=smb"`.
+
+Restart the terminal after changing these permissions.
 
 ## Build
 
