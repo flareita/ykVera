@@ -20,6 +20,18 @@ package ccxts
 #define kCCModeXTS 8
 #endif
 
+// XTS is a tweaked mode: the public CCCryptorReset/CCCryptorUpdate path does
+// not support it (Reset only handles CBC since macOS 10.13). These SPI calls
+// take the tweak for one data unit and are what CommonCrypto itself uses for
+// XTS. They are weak imports so the binary still loads if Apple removes them;
+// ccxts_sectors then reports kCCUnimplemented.
+extern CCCryptorStatus CCCryptorEncryptDataBlock(CCCryptorRef cryptorRef,
+	const void *iv, const void *dataIn, size_t dataInLength, void *dataOut)
+	__attribute__((weak_import));
+extern CCCryptorStatus CCCryptorDecryptDataBlock(CCCryptorRef cryptorRef,
+	const void *iv, const void *dataIn, size_t dataInLength, void *dataOut)
+	__attribute__((weak_import));
+
 static int ccxts_new(CCOperation op, const void *key1, const void *key2, CCCryptorRef *ref) {
 	uint8_t iv[16] = {0};
 	return CCCryptorCreateWithMode(op, kCCModeXTS, kCCAlgorithmAES, ccNoPadding,
@@ -29,17 +41,16 @@ static int ccxts_new(CCOperation op, const void *key1, const void *key2, CCCrypt
 // Processes n bytes in place as consecutive sectors of secsize bytes. The XTS
 // tweak of each sector is its data unit number, 128-bit little-endian
 // (IEEE 1619, as VeraCrypt uses it).
-static int ccxts_sectors(CCCryptorRef ref, uint8_t *buf, size_t n, uint64_t unit, size_t secsize) {
+static int ccxts_sectors(CCCryptorRef ref, int op, uint8_t *buf, size_t n, uint64_t unit, size_t secsize) {
+	CCCryptorStatus (*fn)(CCCryptorRef, const void *, const void *, size_t, void *);
+	fn = (op == kCCEncrypt) ? CCCryptorEncryptDataBlock : CCCryptorDecryptDataBlock;
+	if (fn == NULL) return kCCUnimplemented;
 	uint8_t iv[16];
 	for (size_t off = 0; off < n; off += secsize, unit++) {
 		memset(iv, 0, sizeof iv);
 		for (int i = 0; i < 8; i++) iv[i] = (uint8_t)(unit >> (8 * i));
-		CCCryptorStatus st = CCCryptorReset(ref, iv);
+		CCCryptorStatus st = fn(ref, iv, buf + off, secsize, buf + off);
 		if (st != kCCSuccess) return st;
-		size_t moved = 0;
-		st = CCCryptorUpdate(ref, buf + off, secsize, buf + off, secsize, &moved);
-		if (st != kCCSuccess) return st;
-		if (moved != secsize) return -1;
 	}
 	return 0;
 }
@@ -59,6 +70,10 @@ import (
 
 // SectorSize is the data unit size used by the helpers (VeraCrypt's).
 const SectorSize = 512
+
+// ErrUnsupported reports that this macOS build no longer exports the
+// CommonCrypto XTS SPI.
+var ErrUnsupported = errors.New("ccxts: CommonCrypto XTS is not available on this macOS")
 
 // Cipher is one AES-256-XTS key. It is not safe for concurrent use.
 type Cipher struct {
@@ -80,24 +95,33 @@ func New(key []byte) (*Cipher, error) {
 	}()
 	c := &Cipher{}
 	if st := C.ccxts_new(C.CCOperation(C.kCCEncrypt), k1, k2, &c.enc); st != 0 {
+		if st == C.kCCUnimplemented {
+			return nil, ErrUnsupported
+		}
 		return nil, fmt.Errorf("ccxts: CCCryptorCreateWithMode(XTS) failed: %d", int(st))
 	}
 	if st := C.ccxts_new(C.CCOperation(C.kCCDecrypt), k1, k2, &c.dec); st != 0 {
 		C.CCCryptorRelease(c.enc)
+		if st == C.kCCUnimplemented {
+			return nil, ErrUnsupported
+		}
 		return nil, fmt.Errorf("ccxts: CCCryptorCreateWithMode(XTS) failed: %d", int(st))
 	}
 	return c, nil
 }
 
-func run(ref C.CCCryptorRef, buf []byte, unit uint64) error {
+func run(ref C.CCCryptorRef, op C.int, buf []byte, unit uint64) error {
 	if len(buf) == 0 {
 		return nil
 	}
 	if len(buf)%SectorSize != 0 {
 		return errors.New("ccxts: buffer is not a whole number of sectors")
 	}
-	st := C.ccxts_sectors(ref, (*C.uint8_t)(unsafe.Pointer(&buf[0])), C.size_t(len(buf)),
+	st := C.ccxts_sectors(ref, op, (*C.uint8_t)(unsafe.Pointer(&buf[0])), C.size_t(len(buf)),
 		C.uint64_t(unit), SectorSize)
+	if st == C.kCCUnimplemented {
+		return ErrUnsupported
+	}
 	if st != 0 {
 		return fmt.Errorf("ccxts: CommonCrypto error %d", int(st))
 	}
@@ -105,10 +129,14 @@ func run(ref C.CCCryptorRef, buf []byte, unit uint64) error {
 }
 
 // EncryptSectors encrypts whole sectors in place; the first has data unit number unit.
-func (c *Cipher) EncryptSectors(buf []byte, unit uint64) error { return run(c.enc, buf, unit) }
+func (c *Cipher) EncryptSectors(buf []byte, unit uint64) error {
+	return run(c.enc, C.int(C.kCCEncrypt), buf, unit)
+}
 
 // DecryptSectors decrypts whole sectors in place.
-func (c *Cipher) DecryptSectors(buf []byte, unit uint64) error { return run(c.dec, buf, unit) }
+func (c *Cipher) DecryptSectors(buf []byte, unit uint64) error {
+	return run(c.dec, C.int(C.kCCDecrypt), buf, unit)
+}
 
 // Close releases the CommonCrypto contexts (which hold the key).
 func (c *Cipher) Close() {
