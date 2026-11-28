@@ -12,7 +12,7 @@ struct YkVeraApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView(model: model)
-                .frame(minWidth: 620, minHeight: 640, alignment: .topLeading)
+                .frame(minWidth: 700, minHeight: 640, alignment: .topLeading)
         }
         .windowResizability(.contentMinSize)
         .commands {
@@ -41,7 +41,7 @@ struct ContentView: View {
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        .frame(minWidth: 620, minHeight: 640)
+        .frame(minWidth: 700, minHeight: 640)
         .background(Color(nsColor: .windowBackgroundColor))
         .font(.system(size: 15))
         .onAppear { model.onAppear() }
@@ -154,7 +154,7 @@ struct ContentView: View {
     // MARK: Actions
 
     private var actionGrid: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible())], spacing: 8) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
             DashboardButton("Create…", systemImage: "plus.circle") { model.openCreate() }
             DashboardButton("Mount", systemImage: "externaldrive.badge.plus", prominent: true) { model.openMount() }
             DashboardButton("Show password…", systemImage: "eye") { model.openShowPassword() }
@@ -275,8 +275,11 @@ struct DashboardButton: View {
             HStack(spacing: 8) {
                 Image(systemName: systemImage)
                     .frame(width: 18)
+                    .foregroundStyle(prominent ? Color.white : Color.orange)
                 Text(title)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.9)
+                    .foregroundStyle(prominent ? Color.white : Color.primary)
                 Spacer(minLength: 0)
             }
             .font(.system(size: 15, weight: .medium))
@@ -295,13 +298,20 @@ struct DashboardButtonStyle: ButtonStyle {
             .background(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .fill(prominent ? Color.orange : Color(nsColor: .controlBackgroundColor))
+                    .shadow(
+                        color: Color.black.opacity(prominent ? 0.16 : 0.10),
+                        radius: prominent ? 2 : 1.5,
+                        x: 0,
+                        y: 1
+                    )
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .stroke(prominent ? Color.clear : Color.primary.opacity(0.12), lineWidth: 1)
+                    .stroke(prominent ? Color.orange.opacity(0.7) : Color.primary.opacity(0.22), lineWidth: 1)
             )
-            .foregroundStyle(prominent ? Color.white : Color.primary)
-            .opacity(configuration.isPressed ? 0.75 : 1)
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .opacity(configuration.isPressed ? 0.78 : 1)
+            .scaleEffect(configuration.isPressed ? 0.99 : 1)
     }
 }
 
