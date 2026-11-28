@@ -38,8 +38,10 @@ final class AppModel: ObservableObject {
     @Published var inputMonitoring = YubiKeyHID.inputMonitoringGranted()
     @Published var needsNetworkVolumes = false
 
-    // Create sheet
+    // Sheets
+    @Published var showMount = false
     @Published var showCreate = false
+    @Published var showPermissions = false
     @Published var createPath = ""
     @Published var createSize = "500"
     @Published var createUnit = "MB"
@@ -60,6 +62,7 @@ final class AppModel: ObservableObject {
 
     // Show-password sheet
     @Published var showPassword = false
+    @Published var passwordReady = false
     @Published var password = ""
 
     private var runner: HelperRunner?
@@ -81,6 +84,28 @@ final class AppModel: ObservableObject {
         inputMonitoring = YubiKeyHID.inputMonitoringGranted()
         status = inputMonitoring ? "Input Monitoring granted." : "Input Monitoring not granted."
         logToFile("recheck inputMonitoring=\(inputMonitoring)")
+    }
+
+    @discardableResult
+    private func requireInputMonitoring() -> Bool {
+        inputMonitoring = YubiKeyHID.inputMonitoringGranted()
+        guard inputMonitoring else {
+            status = "Input Monitoring is required for the YubiKey. Grant it in Settings, then Recheck."
+            showPermissions = true
+            return false
+        }
+        return true
+    }
+
+    func openPermissions() {
+        inputMonitoring = YubiKeyHID.inputMonitoringGranted()
+        showPermissions = true
+    }
+
+    func testPermissionsAndYubiKey() {
+        recheckPermissions()
+        guard inputMonitoring else { return }
+        testYubiKey()
     }
 
     func openInputMonitoringSettings() {
@@ -142,7 +167,20 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func openMount() {
+        guard requireInputMonitoring() else { return }
+        showMount = true
+    }
+
+    func openShowPassword() {
+        guard requireInputMonitoring() else { return }
+        passwordReady = false
+        password = ""
+        showPassword = true
+    }
+
     func openCreate() {
+        guard requireInputMonitoring() else { return }
         if createPath.isEmpty || FileManager.default.fileExists(atPath: createPath) {
             let home = FileManager.default.homeDirectoryForCurrentUser
             var candidate = home.appendingPathComponent("vault.hc")
@@ -169,6 +207,7 @@ final class AppModel: ObservableObject {
     // MARK: Actions
 
     func mount() {
+        guard requireInputMonitoring() else { return }
         guard !volumePath.isEmpty else {
             fail("Choose a volume first.")
             return
@@ -184,6 +223,8 @@ final class AppModel: ObservableObject {
         )
         run(request) { [weak self] _ in
             guard let self else { return }
+            self.showMount = false
+            self.needsNetworkVolumes = false
             self.status = "Mounted."
             self.refresh()
         }
@@ -210,7 +251,8 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func showPasswordAction() {
+    func fetchPassword() {
+        guard requireInputMonitoring() else { return }
         guard !volumePath.isEmpty else {
             fail("Choose a volume first.")
             return
@@ -226,7 +268,7 @@ final class AppModel: ObservableObject {
         run(request) { [weak self] event in
             guard let self else { return }
             self.password = event.password ?? ""
-            self.showPassword = true
+            self.passwordReady = true
             self.status = "Password retrieved."
         }
     }
@@ -237,6 +279,7 @@ final class AppModel: ObservableObject {
     }
 
     func createVolume() {
+        guard requireInputMonitoring() else { return }
         guard !createPath.isEmpty else {
             fail("Choose where to create the volume.")
             return
@@ -259,6 +302,7 @@ final class AppModel: ObservableObject {
         run(request) { [weak self] _ in
             guard let self else { return }
             self.showCreate = false
+            self.needsNetworkVolumes = false
             self.volumePath = self.createPath
             self.passphrase = self.createPassphrase
             self.status = "Created."
@@ -267,6 +311,7 @@ final class AppModel: ObservableObject {
     }
 
     func openChangePassword() {
+        guard requireInputMonitoring() else { return }
         changeCurrentPassphrase = passphrase
         changeMode = .keep
         changeNewPassphrase = ""
@@ -276,6 +321,7 @@ final class AppModel: ObservableObject {
     }
 
     func changePassword() {
+        guard requireInputMonitoring() else { return }
         guard !volumePath.isEmpty else {
             fail("Choose a volume first.")
             return
@@ -331,6 +377,7 @@ final class AppModel: ObservableObject {
                 self.passphrase = ""
             }
             self.showChange = false
+            self.needsNetworkVolumes = false
             self.status = "Password changed."
             self.refresh()
         }
@@ -445,6 +492,9 @@ final class AppModel: ObservableObject {
             lower.contains("permission") ||
             lower.contains("permesso") {
             needsNetworkVolumes = true
+            if !showMount && !showCreate && !showChange && !showPassword {
+                showPermissions = true
+            }
         }
     }
 
