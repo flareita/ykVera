@@ -10,21 +10,23 @@ The volumes are ordinary VeraCrypt volumes, so stock VeraCrypt can always open t
 
 | Supported | Not supported |
 |---|---|
-| File-hosted volumes | Partitions and devices, system encryption, in-place encryption of existing data |
+| File-hosted volumes; adopting existing VeraCrypt volumes (AES/Twofish + SHA-512) | Partitions and devices, system encryption, in-place encryption of existing plaintext data |
 | AES-256-XTS or Twofish-256-XTS, with PBKDF2-HMAC-SHA512 | Serpent, Camellia, Kuznyechik, cascades, other hashes, Argon2 |
 | Normal volumes with an optional PIM | Hidden volumes, keyfiles, TrueCrypt mode |
 | macOS | Linux, for now |
 
 ### Existing data
 
-ykvera only creates new encrypted containers. It does **not** encrypt an
-existing file, partition, or disk in place: create a volume and copy the data
-into it.
+ykvera does **not** encrypt an existing plaintext file, partition, or disk in
+place: create a volume and copy the data into it.
 
-It also never prompts for a typed password. A volume created by stock VeraCrypt
-with an ordinary password therefore cannot be mounted with ykvera: the volume
-password must be the YubiKey-derived value described below, as it is for
-volumes created by `ykvera create`.
+It can, however, take over an existing VeraCrypt volume within the supported
+cipher/KDF subset without touching the data: `ykvera passwd -old-password-stdin`
+re-encrypts only the two headers with a new salt and the YubiKey-derived
+password (see [Adopting an existing volume](#adopting-an-existing-volume)).
+
+`ykvera mount` itself never prompts for a typed password; after adoption the
+volume is unlocked by the YubiKey like any other ykvera volume.
 
 ## How it works
 
@@ -98,11 +100,12 @@ modes give different responses for the same challenge.
 ```sh
 ykvera create -size 20G -fs apfs -label Vault ~/vault.hc   # touch the key when asked
 ykvera mount ~/vault.hc                                    # → /Volumes/Vault
+ykvera passwd ~/vault.hc                                   # change passphrase/PIM, rotate the salt
 ykvera list
 ykvera unmount ~/vault.hc                                  # or /Volumes/Vault, or /dev/diskN
 ```
 
-Flags shared by `create`, `mount` and `password`:
+Flags shared by `create`, `mount`, `passwd` and `password`:
 
 - `-slot 1|2`
 - `-passphrase`: also prompt for a passphrase, which is appended to the response. This
@@ -127,6 +130,51 @@ Flags shared by `create`, `mount` and `password`:
 - `-f`: stay in the foreground; Ctrl-C unmounts.
 
 The background server logs to `$TMPDIR/ykvera-<uid>.log`.
+
+`passwd` flags:
+
+- `-new-passphrase`: set a new passphrase (prompted twice).
+- `-no-new-passphrase`: remove the current passphrase.
+- `-new-pim N`: new PIM (default: keep the current one).
+- `-old-password-stdin`: read the current password from stdin instead of the
+  YubiKey. This is how you adopt an existing VeraCrypt volume.
+
+## Changing the password
+
+`ykvera passwd ~/vault.hc` changes the password without re-encrypting the data:
+it generates a fresh salt, derives the new password from the YubiKey (plus the
+new passphrase, if any) and rewrites the primary and backup headers. The master
+key and the encrypted data are untouched, so the operation is fast.
+
+Use it instead of changing the password with stock VeraCrypt. VeraCrypt always
+generates its own random salt when it changes a password, and ykvera's password
+is derived from the salt, so a password change made by stock VeraCrypt would
+make the volume unreadable by ykvera.
+
+To move a volume to a different YubiKey (a different HMAC secret):
+
+1. Run `ykvera password vol.hc` with the old key and copy the printed password.
+2. Program the new key.
+3. With the new key connected, run
+   `printf '%s\n' "$OLD_PASSWORD" | ykvera passwd -old-password-stdin vol.hc`.
+
+If the current volume uses a passphrase, `passwd` refuses to silently drop it:
+pass `-new-passphrase` or `-no-new-passphrase`. The volume must be unmounted.
+
+## Adopting an existing volume
+
+`ykvera passwd -old-password-stdin` also adopts a volume created by stock
+VeraCrypt, within the supported cipher/KDF subset (AES/Twofish + SHA-512). The
+data is not touched: only the headers are re-encrypted with a new salt and the
+YubiKey-derived password.
+
+```sh
+printf '%s\n' "$CURRENT_PASSWORD" | ykvera passwd -old-password-stdin ~/old.hc
+```
+
+From then on `ykvera mount ~/old.hc` unlocks it with the YubiKey. If the volume
+uses an unsupported cipher or KDF, adoption fails; extend `internal/vc` or use
+stock VeraCrypt's CLI.
 
 ## Benchmark
 
@@ -156,8 +204,8 @@ ykvera password ~/vault.hc     # prints the 40-hex-character password (+ passphr
 
 Type that password (and the PIM, if you set one) into stock VeraCrypt to open the volume
 without ykvera. You still need the YubiKey to compute it, unless you saved the password
-or the HMAC secret offline. If you change the password in stock VeraCrypt, ykvera stops
-working for that volume.
+or the HMAC secret offline. If you change the password with stock VeraCrypt, ykvera stops
+working for that volume because VeraCrypt picks its own salt; use `ykvera passwd` instead.
 
 ## Tested vs. not yet tested
 
@@ -168,6 +216,8 @@ Tested on Linux by `go test ./...`:
   (`internal/vc/testdata`).
 - Wrong password and wrong PIM.
 - Create, reopen, unaligned writes, and fallback to the backup header.
+- Rekey: changing password/PIM, rotating the salt, repairing a damaged primary header,
+  and adopting a volume that still uses a typed password.
 - The YubiKey HID frame and response protocol, against a simulated key (including the
   touch-wait path).
 - hdiutil plist parsing.
@@ -185,8 +235,8 @@ cgofuse and go-hid APIs, but **has not run on a Mac yet**. Things to check first
 ## Layout
 
 ```
-cmd/ykvera            CLI (create, mount, unmount, list, password, internal __serve)
-internal/vc           VeraCrypt header format, PBKDF2, AES-XTS sector I/O, volume creation
+cmd/ykvera            CLI (create, mount, unmount, list, passwd, password, internal __serve)
+internal/vc           VeraCrypt header format, PBKDF2, AES-XTS sector I/O, creation, rekey
 internal/yk           YubiKey OTP HMAC-SHA1 challenge-response (macOS HID transport)
 internal/mount        FUSE image filesystem + hdiutil (macOS), mount state files
 internal/ccxts        AES-XTS via Apple CommonCrypto (benchmark + self-test only, for now)

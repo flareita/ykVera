@@ -31,6 +31,7 @@ Usage:
   ykvera mount    [flags] FILE      unlock and mount (runs in the background)
   ykvera unmount  [-force] FILE|MOUNTPOINT|DEV
   ykvera list                       show mounted volumes
+  ykvera passwd   [flags] FILE      change password/PIM, or adopt an existing volume
   ykvera password [flags] FILE      print the VeraCrypt password (recovery with stock VeraCrypt)
   ykvera bench                      measure cipher speed on this machine
 
@@ -57,6 +58,8 @@ func main() {
 		err = cmdUnmount(args)
 	case "list", "ls":
 		err = cmdList()
+	case "passwd", "change":
+		err = cmdPasswd(args)
 	case "password":
 		err = cmdPassword(args)
 	case "bench":
@@ -128,6 +131,24 @@ func readSecret(prompt string) ([]byte, error) {
 	fmt.Fprint(os.Stderr, prompt)
 	defer fmt.Fprintln(os.Stderr)
 	return term.ReadPassword(int(os.Stdin.Fd()))
+}
+
+// readPasswordLine reads one password line from stdin, for adopting a volume
+// that still uses a typed password. A trailing LF (and CR of a CRLF) is dropped.
+func readPasswordLine() ([]byte, error) {
+	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	if line == "" {
+		return nil, errors.New("no password on standard input")
+	}
+	line = strings.TrimSuffix(line, "\n")
+	line = strings.TrimSuffix(line, "\r")
+	if len(line) > vc.MaxPasswordSize {
+		return nil, fmt.Errorf("password from standard input is longer than %d bytes", vc.MaxPasswordSize)
+	}
+	return []byte(line), nil
 }
 
 // capture wraps a PasswordFunc and remembers the password that was produced,
@@ -505,6 +526,82 @@ func cmdPassword(args []string) error {
 	vol.Close()
 	fmt.Fprintln(os.Stderr, "VeraCrypt password for this volume (anyone with it can open the volume):")
 	fmt.Println(string(pw))
+	return nil
+}
+
+// ---- passwd ----
+
+func cmdPasswd(args []string) error {
+	fs := flag.NewFlagSet("passwd", flag.ExitOnError)
+	var k keyFlags
+	k.register(fs)
+	newPassphrase := fs.Bool("new-passphrase", false, "set a new passphrase (prompted twice)")
+	noNewPassphrase := fs.Bool("no-new-passphrase", false, "remove the current passphrase")
+	newPIMFlag := fs.Int("new-pim", 0, "new PIM (default: keep the current one)")
+	oldStdin := fs.Bool("old-password-stdin", false, "read the current password from stdin instead of the YubiKey (adopt an existing volume)")
+	pos := parseInterspersed(fs, args)
+	if len(pos) != 1 {
+		fs.Usage()
+		return errors.New("need exactly one FILE")
+	}
+	if *newPassphrase && *noNewPassphrase {
+		return errors.New("-new-passphrase and -no-new-passphrase are mutually exclusive")
+	}
+	if *oldStdin && k.passphrase {
+		return errors.New("-old-password-stdin cannot be combined with -passphrase")
+	}
+	if k.passphrase && !*newPassphrase && !*noNewPassphrase {
+		return errors.New("refusing to drop the current passphrase: pass -new-passphrase or -no-new-passphrase")
+	}
+	if k.pim < 0 || k.pim > vc.MaxPIM {
+		return fmt.Errorf("PIM must be between 0 and %d", vc.MaxPIM)
+	}
+	np := k.pim
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "new-pim" {
+			np = *newPIMFlag
+		}
+	})
+	if np < 0 || np > vc.MaxPIM {
+		return fmt.Errorf("new PIM must be between 0 and %d", vc.MaxPIM)
+	}
+
+	abs, err := filepath.Abs(pos[0])
+	if err != nil {
+		return err
+	}
+	if st, err := mount.Load(abs); err == nil && st.Alive() {
+		return fmt.Errorf("%s is mounted; unmount it first", abs)
+	}
+
+	var oldFn vc.PasswordFunc
+	var oldDone func()
+	if *oldStdin {
+		pw, err := readPasswordLine()
+		if err != nil {
+			return err
+		}
+		oldFn = constant(pw)
+		oldDone = func() { clear(pw) }
+	} else {
+		oldFn, oldDone, err = k.passwordFunc(false)
+		if err != nil {
+			return err
+		}
+	}
+	defer oldDone()
+
+	nk := keyFlags{slot: k.slot, passphrase: *newPassphrase, pim: np}
+	newFn, newDone, err := nk.passwordFunc(true)
+	if err != nil {
+		return err
+	}
+	defer newDone()
+
+	if err := vc.Rekey(abs, k.pim, oldFn, np, newFn); err != nil {
+		return err
+	}
+	fmt.Fprintln(os.Stderr, "Password changed: new salt generated, data untouched.")
 	return nil
 }
 
