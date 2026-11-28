@@ -165,6 +165,8 @@ The background server logs to `$TMPDIR/ykvera-<uid>.log`.
 
 `passwd` flags:
 
+- `-passphrase`: the current volume has a passphrase; ykvera prompts for it. The new
+  password keeps that passphrase unless you pass one of the next two flags.
 - `-new-passphrase`: set a new passphrase (prompted twice).
 - `-no-new-passphrase`: remove the current passphrase.
 - `-new-pim N`: new PIM (default: keep the current one).
@@ -190,8 +192,9 @@ To move a volume to a different YubiKey (a different HMAC secret):
 3. With the new key connected, run
    `printf '%s\n' "$OLD_PASSWORD" | ykvera passwd -old-password-stdin vol.hc`.
 
-If the current volume uses a passphrase, `passwd` refuses to silently drop it:
-pass `-new-passphrase` or `-no-new-passphrase`. The volume must be unmounted.
+If the current volume uses a passphrase, `passwd -passphrase` keeps it by default:
+the passphrase is asked once and reused for the new password. Pass `-new-passphrase`
+to replace it, or `-no-new-passphrase` to remove it. The volume must be unmounted.
 
 ## Adopting an existing volume
 

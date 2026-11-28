@@ -3,8 +3,12 @@ package main
 import (
 	"errors"
 	"flag"
+	"path/filepath"
 	"reflect"
 	"testing"
+
+	"ykvera/internal/vc"
+	"ykvera/internal/yk"
 )
 
 func TestPassphraseFlagParsing(t *testing.T) {
@@ -190,4 +194,112 @@ func TestPassphraseReadError(t *testing.T) {
 	if _, err := k.passphraseBytes(false, read); !errors.Is(err, wantErr) {
 		t.Fatalf("got %v, want %v", err, wantErr)
 	}
+}
+
+func fakeYubiKeyResponse(challenge []byte) []byte {
+	response := make([]byte, 20)
+	copy(response, challenge)
+	return response
+}
+
+func fakePassword(challenge []byte, phrase string) []byte {
+	return yk.Password(fakeYubiKeyResponse(challenge), []byte(phrase))
+}
+
+func writeTestVolume(t *testing.T, path, phrase string, pim int) {
+	t.Helper()
+	err := vc.Create(path, vc.CreateOptions{
+		Size:  2*vc.HeaderGroupSize + vc.MinDataSize,
+		PIM:   pim,
+		Quick: true,
+	}, func(challenge []byte) ([]byte, error) {
+		return fakePassword(challenge, phrase), nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func stubYubiKey(t *testing.T) {
+	t.Helper()
+	old := challengeResponse
+	challengeResponse = func(_ int, challenge []byte, _ func()) ([]byte, error) {
+		return fakeYubiKeyResponse(challenge), nil
+	}
+	t.Cleanup(func() { challengeResponse = old })
+}
+
+func stubPassphrase(t *testing.T, answers ...string) *[]string {
+	t.Helper()
+	old := readSecret
+	var prompts []string
+	next := 0
+	readSecret = func(prompt string) ([]byte, error) {
+		prompts = append(prompts, prompt)
+		if next >= len(answers) {
+			t.Fatalf("unexpected passphrase prompt %q", prompt)
+		}
+		answer := answers[next]
+		next++
+		return []byte(answer), nil
+	}
+	t.Cleanup(func() { readSecret = old })
+	return &prompts
+}
+
+func assertOpensWith(t *testing.T, path string, pim int, phrase string) {
+	t.Helper()
+	v, err := vc.Open(path, pim, true, func(challenge []byte) ([]byte, error) {
+		return fakePassword(challenge, phrase), nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.Close()
+}
+
+func TestPasswdKeepsCurrentPassphrase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vault.hc")
+	writeTestVolume(t, path, "pin", 1)
+	stubYubiKey(t)
+	prompts := stubPassphrase(t, "pin")
+
+	if err := cmdPasswd([]string{"-slot", "1", "-pim", "1", "-passphrase", path}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"Passphrase: "}; !reflect.DeepEqual(*prompts, want) {
+		t.Fatalf("prompts = %q, want %q", *prompts, want)
+	}
+	assertOpensWith(t, path, 1, "pin")
+}
+
+func TestPasswdRemovesPassphrase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vault.hc")
+	writeTestVolume(t, path, "pin", 1)
+	stubYubiKey(t)
+	prompts := stubPassphrase(t, "pin")
+
+	if err := cmdPasswd([]string{"-slot", "1", "-pim", "1", "-passphrase", "-no-new-passphrase", path}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"Passphrase: "}; !reflect.DeepEqual(*prompts, want) {
+		t.Fatalf("prompts = %q, want %q", *prompts, want)
+	}
+	assertOpensWith(t, path, 1, "")
+}
+
+func TestPasswdChangesPassphrase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vault.hc")
+	writeTestVolume(t, path, "old", 1)
+	stubYubiKey(t)
+	prompts := stubPassphrase(t, "old", "new", "new")
+
+	if err := cmdPasswd([]string{"-slot", "1", "-pim", "1", "-passphrase", "-new-passphrase", path}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"Passphrase: ", "Passphrase: ", "Repeat passphrase: "}
+	if !reflect.DeepEqual(*prompts, want) {
+		t.Fatalf("prompts = %q, want %q", *prompts, want)
+	}
+	assertOpensWith(t, path, 1, "new")
 }

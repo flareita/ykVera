@@ -133,6 +133,9 @@ func (o *optionalValue) inline() (string, bool) {
 
 type secretReader func(prompt string) ([]byte, error)
 
+// challengeResponse is a variable so tests can use a simulated YubiKey.
+var challengeResponse = yk.ChallengeResponse
+
 // passwordFunc returns a vc.PasswordFunc that asks the YubiKey, using the
 // header salt as the challenge. The passphrase (if any) is asked once.
 func (k *keyFlags) passwordFunc(confirm bool) (vc.PasswordFunc, func(), error) {
@@ -140,9 +143,15 @@ func (k *keyFlags) passwordFunc(confirm bool) (vc.PasswordFunc, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	fn := func(salt []byte) ([]byte, error) {
+	return k.passwordFuncWithPhrase(phrase), func() { clear(phrase) }, nil
+}
+
+// passwordFuncWithPhrase is like passwordFunc but uses an already-read
+// passphrase. The caller keeps ownership of phrase and must clear it.
+func (k *keyFlags) passwordFuncWithPhrase(phrase []byte) vc.PasswordFunc {
+	return func(salt []byte) ([]byte, error) {
 		fmt.Fprintf(os.Stderr, "Asking YubiKey (slot %d)...\n", k.slot)
-		resp, err := yk.ChallengeResponse(k.slot, salt, func() {
+		resp, err := challengeResponse(k.slot, salt, func() {
 			fmt.Fprintln(os.Stderr, "Touch your YubiKey.")
 		})
 		if err != nil {
@@ -152,7 +161,6 @@ func (k *keyFlags) passwordFunc(confirm bool) (vc.PasswordFunc, func(), error) {
 		clear(resp)
 		return pw, nil
 	}
-	return fn, func() { clear(phrase) }, nil
 }
 
 // passphraseBytes returns the passphrase configured by -passphrase. A bare
@@ -185,7 +193,7 @@ func (k *keyFlags) passphraseBytes(confirm bool, read secretReader) ([]byte, err
 	return phrase, nil
 }
 
-func readSecret(prompt string) ([]byte, error) {
+var readSecret secretReader = func(prompt string) ([]byte, error) {
 	fmt.Fprint(os.Stderr, prompt)
 	defer fmt.Fprintln(os.Stderr)
 	return term.ReadPassword(int(os.Stdin.Fd()))
@@ -593,6 +601,7 @@ func cmdPasswd(args []string) error {
 	fs := flag.NewFlagSet("passwd", flag.ExitOnError)
 	var k keyFlags
 	k.register(fs)
+	fs.Lookup("passphrase").Usage = "current volume passphrase (prompted; kept unless -new-passphrase/-no-new-passphrase)"
 	newPassphrase := fs.Bool("new-passphrase", false, "set a new passphrase (prompted twice)")
 	noNewPassphrase := fs.Bool("no-new-passphrase", false, "remove the current passphrase")
 	newPIMFlag := fs.Int("new-pim", 0, "new PIM (default: keep the current one)")
@@ -607,9 +616,6 @@ func cmdPasswd(args []string) error {
 	}
 	if *oldStdin && k.passphrase.enabled() {
 		return errors.New("-old-password-stdin cannot be combined with -passphrase")
-	}
-	if k.passphrase.enabled() && !*newPassphrase && !*noNewPassphrase {
-		return errors.New("refusing to drop the current passphrase: pass -new-passphrase or -no-new-passphrase")
 	}
 	if k.pim < 0 || k.pim > vc.MaxPIM {
 		return fmt.Errorf("PIM must be between 0 and %d", vc.MaxPIM)
@@ -633,7 +639,8 @@ func cmdPasswd(args []string) error {
 	}
 
 	var oldFn vc.PasswordFunc
-	var oldDone func()
+	var oldPhrase []byte
+	oldDone := func() {}
 	if *oldStdin {
 		pw, err := readPasswordLine()
 		if err != nil {
@@ -642,20 +649,34 @@ func cmdPasswd(args []string) error {
 		oldFn = constant(pw)
 		oldDone = func() { clear(pw) }
 	} else {
-		oldFn, oldDone, err = k.passwordFunc(false)
-		if err != nil {
-			return err
+		// Read the current passphrase once. Unless -new-passphrase or
+		// -no-new-passphrase says otherwise, the new password keeps it.
+		if k.passphrase.enabled() {
+			oldPhrase, err = k.passphraseBytes(false, readSecret)
+			if err != nil {
+				return err
+			}
+			oldDone = func() { clear(oldPhrase) }
 		}
+		oldFn = k.passwordFuncWithPhrase(oldPhrase)
 	}
 	defer oldDone()
 
 	nk := keyFlags{slot: k.slot, pim: np}
-	if *newPassphrase {
+	var newFn vc.PasswordFunc
+	newDone := func() {}
+	switch {
+	case *newPassphrase:
 		nk.passphrase = optionalValue{value: "true", set: true}
-	}
-	newFn, newDone, err := nk.passwordFunc(true)
-	if err != nil {
-		return err
+		newFn, newDone, err = nk.passwordFunc(true)
+		if err != nil {
+			return err
+		}
+	case *noNewPassphrase:
+		newFn = nk.passwordFuncWithPhrase(nil)
+	default:
+		// Keep the current passphrase; oldPhrase is nil when there is none.
+		newFn = nk.passwordFuncWithPhrase(oldPhrase)
 	}
 	defer newDone()
 
