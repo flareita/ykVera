@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 enum BuildInfo {
-    static let version = "0.3.2-slot1"
+    static let version = "0.3.3-slot1"
 }
 
 @main
@@ -12,9 +12,8 @@ struct YkVeraApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView(model: model)
-                .frame(minWidth: 700, minHeight: 640, alignment: .topLeading)
         }
-        .windowResizability(.contentMinSize)
+        .windowResizability(.contentSize)
         .commands {
             CommandGroup(replacing: .newItem) {}
         }
@@ -23,25 +22,22 @@ struct YkVeraApp: App {
 
 struct ContentView: View {
     @ObservedObject var model: AppModel
-    @State private var showLog = false
+    @State private var showLog = true
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                header
-                if !model.inputMonitoring || model.needsNetworkVolumes {
-                    permissionBanner
-                }
-                statusCard
-                actionGrid
-                mountedCard
-                logCard
-                footer
+        VStack(alignment: .leading, spacing: 14) {
+            header
+            if !model.inputMonitoring || model.needsNetworkVolumes {
+                permissionBanner
             }
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
+            statusCard
+            actionGrid
+            mountedCard
+            logCard
+            footer
         }
-        .frame(minWidth: 700, minHeight: 640)
+        .padding(20)
+        .frame(width: 700, alignment: .topLeading)
         .background(Color(nsColor: .windowBackgroundColor))
         .font(.system(size: 15))
         .onAppear { model.onAppear() }
@@ -290,8 +286,12 @@ struct DashboardButtonStyle: ButtonStyle {
     let prominent: Bool
     @Environment(\.isEnabled) private var isEnabled
 
-    private var buttonGreen: Color {
-        Color(red: 0.08, green: 0.34, blue: 0.22)
+    private var buttonBrown: Color {
+        Color(red: 0.66, green: 0.43, blue: 0.28)
+    }
+
+    private var buttonBrownBorder: Color {
+        Color(red: 0.43, green: 0.27, blue: 0.16).opacity(0.65)
     }
 
     func makeBody(configuration: Configuration) -> some View {
@@ -320,12 +320,12 @@ struct DashboardButtonStyle: ButtonStyle {
 
     private var background: Color {
         guard isEnabled else { return Color(nsColor: .quaternaryLabelColor).opacity(0.18) }
-        return prominent ? .orange : buttonGreen
+        return prominent ? .orange : buttonBrown
     }
 
     private var border: Color {
         guard isEnabled else { return Color.primary.opacity(0.10) }
-        return prominent ? Color.orange.opacity(0.75) : Color.white.opacity(0.16)
+        return prominent ? Color.orange.opacity(0.75) : buttonBrownBorder
     }
 }
 
