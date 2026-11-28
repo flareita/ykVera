@@ -33,6 +33,17 @@ def run(cmd: list[str]) -> None:
     subprocess.run(cmd, cwd=ROOT, check=True)
 
 
+def run_quiet(cmd: list[str]) -> None:
+    result = subprocess.run(cmd, cwd=ROOT, text=True, capture_output=True)
+    if result.returncode != 0:
+        print("test failed:", " ".join(str(part) for part in cmd), file=sys.stderr)
+        if result.stdout:
+            print(result.stdout, end="")
+        if result.stderr:
+            print(result.stderr, end="", file=sys.stderr)
+        raise SystemExit(result.returncode)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -81,6 +92,26 @@ def main() -> int:
     ]
     run(swift_cmd)
     shutil.copy2(swift_out, MACOS / "ykVera")
+
+    # Regression test: the helper emits many NDJSON lines during create/mount.
+    # Feed it a fake helper and make sure the line reader does not trap.
+    test_runner = build_dir / "yk-helpertest"
+    run_quiet(
+        [
+            swift,
+            "-O",
+            "-o",
+            str(test_runner),
+            "gui/YubiKeyHID.swift",
+            "gui/HelperRunner.swift",
+            "gui/helpertest/main.swift",
+            "-framework",
+            "IOKit",
+            "-framework",
+            "Foundation",
+        ]
+    )
+    run_quiet([str(test_runner), str(GUI / "helpertest" / "fake-helper.sh")])
 
     # Build the helper after Swift: swiftc clears the directory containing its
     # -o path when that path is inside an app bundle.

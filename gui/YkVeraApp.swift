@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 enum BuildInfo {
-    static let version = "0.2.1-slot1"
+    static let version = "0.2.2-slot1"
 }
 
 @main

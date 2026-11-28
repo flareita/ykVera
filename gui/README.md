@@ -41,6 +41,10 @@ python3 scripts/build-app.py
 open dist/ykVera.app
 ```
 
+`build-app.py` runs a small regression test before signing: it compiles
+`gui/helpertest` and feeds it `gui/helpertest/fake-helper.sh`, which emits many
+NDJSON stdout and stderr lines like create/mount do.
+
 `build-app.py` copies `gui/AppIcon.icns` into the bundle; if the icon is missing it
 regenerates it with `make-icon.swift` and `make-icns.py`. It signs ad-hoc by default. Ad-hoc signatures change on every build,
 so macOS may forget the Input Monitoring grant after a rebuild. For a stable

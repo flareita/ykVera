@@ -170,8 +170,11 @@ final class HelperRunner {
             }
             buffer.append(data)
             while let index = buffer.firstIndex(of: 0x0a) {
-                let line = buffer.prefix(upTo: index)
-                buffer.removeFirst(index + 1)
+                // Copy before mutating, and remove by range: Data keeps a
+                // non-zero startIndex after removeFirst, so index+1 is not a
+                // count once the first line has been removed.
+                let line = buffer.subdata(in: buffer.startIndex..<index)
+                buffer.removeSubrange(buffer.startIndex...index)
                 if let text = String(data: line, encoding: .utf8)?
                     .trimmingCharacters(in: .whitespacesAndNewlines),
                    !text.isEmpty {
@@ -203,8 +206,8 @@ final class HelperRunner {
             }
             buffer.append(data)
             while let index = buffer.firstIndex(of: 0x0a) {
-                let line = buffer.prefix(upTo: index)
-                buffer.removeFirst(index + 1)
+                let line = buffer.subdata(in: buffer.startIndex..<index)
+                buffer.removeSubrange(buffer.startIndex...index)
                 handleLine(
                     line,
                     process: process,
