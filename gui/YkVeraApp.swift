@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 enum BuildInfo {
-    static let version = "0.3.6-slot1"
+    static let version = "0.3.7-slot1"
 }
 
 enum Brand {
@@ -44,7 +44,7 @@ struct ContentView: View {
             footer
         }
         .padding(20)
-        .padding(.bottom, 6)
+        .padding(.bottom, 10)
         .frame(width: 700, alignment: .topLeading)
         .background(Color(nsColor: .windowBackgroundColor))
         .background(WindowAccessor { self.window = $0 })
@@ -191,31 +191,36 @@ struct ContentView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(model.volumes) { volume in
-                            HStack(spacing: 8) {
-                                Button {
-                                    model.volumePath = volume.volume
-                                } label: {
-                                    Text(volume.volume)
-                                        .font(.system(size: 13, design: .monospaced))
-                                        .lineLimit(1)
-                                        .truncationMode(.middle)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
+                            HStack(alignment: .center, spacing: 8) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Button {
+                                        model.volumePath = volume.volume
+                                    } label: {
+                                        Text(volume.volume)
+                                            .font(.system(size: 13, design: .monospaced))
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                    .buttonStyle(.plain)
+                                    if let points = volume.mountPoints, !points.isEmpty {
+                                        Text(points.joined(separator: ", "))
+                                            .font(.system(size: 13))
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
                                 }
-                                .buttonStyle(.plain)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                if let points = volume.mountPoints, !points.isEmpty {
-                                    Text(points.joined(separator: ", "))
-                                        .font(.system(size: 13))
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
+
                                 Button("Unmount") { model.unmount(volume) }
                                     .buttonStyle(.bordered)
                                     .controlSize(.regular)
                                     .fixedSize()
+                                    .layoutPriority(1)
                                     .disabled(model.busy)
                             }
                             .padding(.vertical, 3)
+                            .padding(.trailing, 4)
                             Divider()
                         }
                     }
@@ -238,7 +243,7 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(8)
             }
-            .frame(height: 174)
+            .frame(height: 178)
             .background(Color(nsColor: .textBackgroundColor))
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         } label: {
@@ -276,7 +281,7 @@ struct ContentView: View {
                 context.duration = 0.16
                 // A few pixels of slack keep the log card's bottom border and
                 // shadow from being clipped by the window edge.
-                window.animator().setContentSize(NSSize(width: width, height: fitted.height + 4))
+                window.animator().setContentSize(NSSize(width: width, height: fitted.height + 8))
             }
         }
     }
