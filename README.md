@@ -10,10 +10,21 @@ The volumes are ordinary VeraCrypt volumes, so stock VeraCrypt can always open t
 
 | Supported | Not supported |
 |---|---|
-| File-hosted volumes | Partitions and devices, system encryption |
+| File-hosted volumes | Partitions and devices, system encryption, in-place encryption of existing data |
 | AES-256-XTS or Twofish-256-XTS, with PBKDF2-HMAC-SHA512 | Serpent, Camellia, Kuznyechik, cascades, other hashes, Argon2 |
 | Normal volumes with an optional PIM | Hidden volumes, keyfiles, TrueCrypt mode |
 | macOS | Linux, for now |
+
+### Existing data
+
+ykvera only creates new encrypted containers. It does **not** encrypt an
+existing file, partition, or disk in place: create a volume and copy the data
+into it.
+
+It also never prompts for a typed password. A volume created by stock VeraCrypt
+with an ordinary password therefore cannot be mounted with ykvera: the volume
+password must be the YubiKey-derived value described below, as it is for
+volumes created by `ykvera create`.
 
 ## How it works
 
