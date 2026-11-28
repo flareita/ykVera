@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 enum BuildInfo {
-    static let version = "0.3.7-slot1"
+    static let version = "0.3.8-slot1"
 }
 
 enum Brand {
@@ -29,7 +29,6 @@ struct YkVeraApp: App {
 struct ContentView: View {
     @ObservedObject var model: AppModel
     @State private var showLog = true
-    @State private var window: NSWindow?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -46,10 +45,9 @@ struct ContentView: View {
         .padding(20)
         .padding(.bottom, 10)
         .frame(width: 700, alignment: .topLeading)
+        .frame(minHeight: showLog ? 720 : 520, alignment: .topLeading)
         .background(Color(nsColor: .windowBackgroundColor))
-        .background(WindowAccessor { self.window = $0 })
         .font(.system(size: 15))
-        .onChange(of: showLog) { _ in resizeWindowToFit() }
         .onAppear { model.onAppear() }
         .sheet(isPresented: $model.showMount) {
             MountView(model: model)
@@ -191,42 +189,42 @@ struct ContentView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(model.volumes) { volume in
-                            HStack(alignment: .center, spacing: 8) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Button {
-                                        model.volumePath = volume.volume
-                                    } label: {
-                                        Text(volume.volume)
-                                            .font(.system(size: 13, design: .monospaced))
-                                            .lineLimit(1)
-                                            .truncationMode(.middle)
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                    }
-                                    .buttonStyle(.plain)
+                            VStack(alignment: .leading, spacing: 6) {
+                                Button {
+                                    model.volumePath = volume.volume
+                                } label: {
+                                    Text(volume.volume)
+                                        .font(.system(size: 13, design: .monospaced))
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .buttonStyle(.plain)
+
+                                HStack(spacing: 8) {
                                     if let points = volume.mountPoints, !points.isEmpty {
                                         Text(points.joined(separator: ", "))
                                             .font(.system(size: 13))
                                             .foregroundStyle(.secondary)
                                             .lineLimit(1)
+                                            .truncationMode(.middle)
                                     }
+                                    Spacer(minLength: 8)
+                                    Button("Unmount") { model.unmount(volume) }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.regular)
+                                        .fixedSize()
+                                        .disabled(model.busy)
                                 }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-
-                                Button("Unmount") { model.unmount(volume) }
-                                    .buttonStyle(.bordered)
-                                    .controlSize(.regular)
-                                    .fixedSize()
-                                    .layoutPriority(1)
-                                    .disabled(model.busy)
                             }
-                            .padding(.vertical, 3)
-                            .padding(.trailing, 4)
+                            .padding(.vertical, 4)
+                            .padding(.trailing, 2)
                             Divider()
                         }
                     }
                     .padding(.bottom, 4)
                 }
-                .frame(maxHeight: 140)
+                .frame(minHeight: 100, maxHeight: 160)
             }
         }
         .card()
@@ -271,34 +269,6 @@ struct ContentView: View {
         }
     }
 
-    private func resizeWindowToFit() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) {
-            guard let window, let content = window.contentView else { return }
-            let fitted = content.fittingSize
-            guard fitted.height > 100 else { return }
-            let width = window.contentLayoutRect.width
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.16
-                // A few pixels of slack keep the log card's bottom border and
-                // shadow from being clipped by the window edge.
-                window.animator().setContentSize(NSSize(width: width, height: fitted.height + 8))
-            }
-        }
-    }
-}
-
-struct WindowAccessor: NSViewRepresentable {
-    let onWindow: (NSWindow?) -> Void
-
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        DispatchQueue.main.async { onWindow(view.window) }
-        return view
-    }
-
-    func updateNSView(_ view: NSView, context: Context) {
-        DispatchQueue.main.async { onWindow(view.window) }
-    }
 }
 
 // MARK: - Main button style
