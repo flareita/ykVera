@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 enum BuildInfo {
-    static let version = "0.3.0-slot1"
+    static let version = "0.3.1-slot1"
 }
 
 @main
@@ -12,7 +12,7 @@ struct YkVeraApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView(model: model)
-                .frame(minWidth: 600, minHeight: 700, alignment: .topLeading)
+                .frame(minWidth: 620, minHeight: 640, alignment: .topLeading)
         }
         .windowResizability(.contentMinSize)
         .commands {
@@ -23,38 +23,27 @@ struct YkVeraApp: App {
 
 struct ContentView: View {
     @ObservedObject var model: AppModel
+    @State private var showLog = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            header
-
-            if !model.inputMonitoring || model.needsNetworkVolumes {
-                permissionBanner
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                header
+                if !model.inputMonitoring || model.needsNetworkVolumes {
+                    permissionBanner
+                }
+                statusCard
+                actionGrid
+                mountedCard
+                logCard
+                footer
             }
-
-            Text(model.status)
-                .font(.system(size: 15))
-                .foregroundStyle(.secondary)
-                .lineLimit(5)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            actionGrid
-
-            sectionHeader("Mounted volumes")
-            mountedVolumes
-
-            sectionHeader("Log")
-            logView
-
-            HStack {
-                Spacer()
-                Button("Quit") { NSApplication.shared.terminate(nil) }
-            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
+        .frame(minWidth: 620, minHeight: 640)
+        .background(Color(nsColor: .windowBackgroundColor))
         .font(.system(size: 15))
-        .padding(18)
-        .frame(minWidth: 600, minHeight: 700, alignment: .topLeading)
         .onAppear { model.onAppear() }
         .sheet(isPresented: $model.showMount) {
             MountView(model: model)
@@ -73,117 +62,304 @@ struct ContentView: View {
         }
     }
 
+    // MARK: Header
+
     private var header: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 8) {
-                Image(systemName: "key.fill")
-                    .font(.system(size: 22))
+        HStack(spacing: 12) {
+            appIcon
+            VStack(alignment: .leading, spacing: 2) {
                 Text("ykVera")
                     .font(.system(size: 28, weight: .bold))
+                Text("YubiKey volumes")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.secondary)
             }
+            Spacer()
             Text("Build \(BuildInfo.version)")
-                .font(.system(size: 15))
+                .font(.system(size: 12))
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var permissionBanner: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill")
+    @ViewBuilder
+    private var appIcon: some View {
+        if let icon = NSApplication.shared.applicationIconImage {
+            Image(nsImage: icon)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 48, height: 48)
+        } else {
+            Image(systemName: "key.fill")
+                .font(.system(size: 28))
                 .foregroundStyle(.orange)
-            Text(model.inputMonitoring
-                 ? "Network Volumes permission is needed by FUSE-T."
-                 : "Input Monitoring permission is needed for the YubiKey.")
-            Spacer()
-            Button("Fix…") { model.openPermissions() }
+                .frame(width: 48, height: 48)
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.orange.opacity(0.12))
-        .cornerRadius(8)
     }
 
-    private var actionGrid: some View {
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-            actionButton("Create…") { model.openCreate() }
-            actionButton("Mount", prominent: true) { model.openMount() }
-            actionButton("Show password…") { model.openShowPassword() }
-            actionButton("Change password…") { model.openChangePassword() }
-            actionButton("Refresh") { model.refresh() }
-            actionButton("Permissions…") { model.openPermissions() }
+    private var permissionBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 18))
+                .foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.inputMonitoring
+                     ? "Network Volumes permission needed"
+                     : "Input Monitoring permission needed")
+                    .font(.system(size: 14, weight: .semibold))
+                Text("Open Permissions to fix it.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Fix…") { model.openPermissions() }
+                .buttonStyle(.borderedProminent)
+                .tint(.orange)
         }
-        .controlSize(.large)
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.orange.opacity(0.12)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.orange.opacity(0.25)))
+    }
+
+    private var statusCard: some View {
+        HStack(spacing: 10) {
+            Image(systemName: statusIcon)
+                .font(.system(size: 16))
+                .foregroundStyle(statusColor)
+            Text(model.status)
+                .font(.system(size: 14))
+                .lineLimit(5)
+                .textSelection(.enabled)
+            Spacer()
+        }
+        .card()
+    }
+
+    private var statusIsError: Bool {
+        let lower = model.status.lowercased()
+        return lower.contains("error") || lower.contains("denied") || lower.contains("fail") ||
+            lower.contains("not permitted") || lower.contains("nessun file") || lower.contains("wrong")
+    }
+
+    private var statusColor: Color {
+        if !model.inputMonitoring || model.needsNetworkVolumes { return .orange }
+        return statusIsError ? .red : .secondary
+    }
+
+    private var statusIcon: String {
+        if !model.inputMonitoring || model.needsNetworkVolumes { return "exclamationmark.triangle.fill" }
+        return statusIsError ? "xmark.octagon.fill" : "info.circle"
+    }
+
+    // MARK: Actions
+
+    private var actionGrid: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible())], spacing: 8) {
+            DashboardButton("Create…", systemImage: "plus.circle") { model.openCreate() }
+            DashboardButton("Mount", systemImage: "externaldrive.badge.plus", prominent: true) { model.openMount() }
+            DashboardButton("Show password…", systemImage: "eye") { model.openShowPassword() }
+            DashboardButton("Change password…", systemImage: "key") { model.openChangePassword() }
+            DashboardButton("Refresh", systemImage: "arrow.clockwise") { model.refresh() }
+            DashboardButton("Permissions…", systemImage: "lock.shield") { model.openPermissions() }
+        }
         .disabled(model.busy)
     }
 
-    private var mountedVolumes: some View {
-        Group {
+    // MARK: Mounted volumes
+
+    private var mountedCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label("Mounted volumes", systemImage: "externaldrive")
+                    .font(.system(size: 16, weight: .semibold))
+                Spacer()
+                Text("\(model.volumes.count)")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+            }
             if model.volumes.isEmpty {
                 Text("None.")
+                    .font(.system(size: 14))
                     .foregroundStyle(.secondary)
             } else {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 8) {
                         ForEach(model.volumes) { volume in
                             HStack(spacing: 8) {
                                 Button {
                                     model.volumePath = volume.volume
                                 } label: {
                                     Text(volume.volume)
-                                        .font(.system(size: 14, design: .monospaced))
+                                        .font(.system(size: 13, design: .monospaced))
                                         .lineLimit(1)
                                         .truncationMode(.middle)
                                 }
                                 .buttonStyle(.plain)
                                 if let points = volume.mountPoints, !points.isEmpty {
                                     Text(points.joined(separator: ", "))
-                                        .font(.system(size: 14))
+                                        .font(.system(size: 13))
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
                                 Button("Unmount") { model.unmount(volume) }
+                                    .controlSize(.small)
                                     .disabled(model.busy)
                             }
                             Divider()
                         }
                     }
                 }
-                .frame(maxHeight: 105)
+                .frame(maxHeight: 120)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
     }
 
-    private var logView: some View {
-        ScrollView {
-            Text(model.logText.isEmpty ? "No messages." : model.logText)
-                .font(.system(size: 13, design: .monospaced))
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(8)
+    // MARK: Log
+
+    private var logCard: some View {
+        DisclosureGroup(isExpanded: $showLog) {
+            ScrollView {
+                Text(model.logText.isEmpty ? "No messages." : model.logText)
+                    .font(.system(size: 13, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+            }
+            .frame(height: 170)
+            .background(Color(nsColor: .textBackgroundColor))
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        } label: {
+            HStack {
+                Label("Log", systemImage: "text.alignleft")
+                    .font(.system(size: 16, weight: .semibold))
+                Spacer()
+                Text(logLineCount)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+            }
         }
-        .frame(height: 150)
-        .background(Color(nsColor: .textBackgroundColor))
-        .cornerRadius(6)
+        .card()
     }
 
-    private func sectionHeader(_ title: String) -> some View {
-        Text(title)
-            .font(.system(size: 17, weight: .semibold))
-            .frame(maxWidth: .infinity, alignment: .leading)
+    private var logLineCount: String {
+        let count = model.logText.split(separator: "\n").count
+        return count == 0 ? "" : "\(count) lines"
     }
 
-    @ViewBuilder
-    private func actionButton(_ title: String, prominent: Bool = false, action: @escaping () -> Void) -> some View {
-        if prominent {
-            Button(title, action: action)
-                .buttonStyle(.borderedProminent)
-                .tint(.orange)
-                .frame(maxWidth: .infinity)
-        } else {
-            Button(title, action: action)
-                .frame(maxWidth: .infinity)
+    private var footer: some View {
+        HStack {
+            Spacer()
+            Button("Quit") { NSApplication.shared.terminate(nil) }
+        }
+    }
+}
+
+// MARK: - Main button style
+
+struct DashboardButton: View {
+    let title: String
+    let systemImage: String
+    let prominent: Bool
+    let action: () -> Void
+
+    init(_ title: String, systemImage: String, prominent: Bool = false, action: @escaping () -> Void) {
+        self.title = title
+        self.systemImage = systemImage
+        self.prominent = prominent
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: systemImage)
+                    .frame(width: 18)
+                Text(title)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: 15, weight: .medium))
+        }
+        .buttonStyle(DashboardButtonStyle(prominent: prominent))
+    }
+}
+
+struct DashboardButtonStyle: ButtonStyle {
+    let prominent: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(prominent ? Color.orange : Color(nsColor: .controlBackgroundColor))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .stroke(prominent ? Color.clear : Color.primary.opacity(0.12), lineWidth: 1)
+            )
+            .foregroundStyle(prominent ? Color.white : Color.primary)
+            .opacity(configuration.isPressed ? 0.75 : 1)
+    }
+}
+
+// MARK: - Cards
+
+struct CardModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color(nsColor: .controlBackgroundColor))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+            )
+    }
+}
+
+extension View {
+    func card() -> some View {
+        modifier(CardModifier())
+    }
+}
+
+// MARK: - Sheets
+
+struct SheetHeader: View {
+    let icon: String
+    let title: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 22))
+                .foregroundStyle(.orange)
+            Text(title)
+                .font(.system(size: 24, weight: .bold))
+            Spacer()
+        }
+    }
+}
+
+struct ProgressStatus: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let progress = model.progress {
+                ProgressView(value: progress)
+            } else {
+                ProgressView()
+                    .controlSize(.small)
+            }
+            Text(model.status)
+                .font(.system(size: 14))
+                .foregroundStyle(.secondary)
         }
     }
 }
@@ -192,43 +368,35 @@ struct MountView: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Mount volume")
-                .font(.system(size: 24, weight: .bold))
+        VStack(alignment: .leading, spacing: 14) {
+            SheetHeader(icon: "externaldrive.badge.plus", title: "Mount volume")
 
-            fieldLabel("Volume file")
-            HStack {
-                TextField("Path to a volume", text: $model.volumePath)
-                    .textFieldStyle(.roundedBorder)
-                Button("Choose…") { model.chooseVolume() }
+            Form {
+                Section {
+                    HStack {
+                        TextField("File", text: $model.volumePath)
+                        Button("Choose…") { model.chooseVolume() }
+                    }
+                    Picker("YubiKey slot", selection: $model.slot) {
+                        Text("Slot 1").tag(1)
+                        Text("Slot 2").tag(2)
+                    }
+                    .pickerStyle(.radioGroup)
+                    .horizontalRadioGroupLayout()
+                    TextField("PIM", text: $model.pim)
+                    SecureField("Passphrase (optional)", text: $model.passphrase)
+                    Toggle("Read-only", isOn: $model.readonly)
+                }
+                if model.needsNetworkVolumes {
+                    Section {
+                        PermissionWarning(model: model)
+                    }
+                }
             }
-
-            fieldLabel("YubiKey slot")
-            Picker("YubiKey slot", selection: $model.slot) {
-                Text("1").tag(1)
-                Text("2").tag(2)
-            }
-            .pickerStyle(.radioGroup)
-            .horizontalRadioGroupLayout()
-            .labelsHidden()
-
-            HStack(spacing: 18) {
-                fieldLabel("PIM")
-                TextField("PIM", text: $model.pim)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 100)
-                Toggle("Read-only", isOn: $model.readonly)
-            }
-
-            SecureField("Passphrase (optional)", text: $model.passphrase)
-                .textFieldStyle(.roundedBorder)
-
-            if model.needsNetworkVolumes {
-                PermissionWarning(model: model)
-            }
+            .formStyle(.grouped)
 
             if model.busy {
-                progressSection
+                ProgressStatus(model: model)
             }
 
             HStack {
@@ -236,6 +404,8 @@ struct MountView: View {
                 Button("Cancel") { model.showMount = false }
                     .disabled(model.busy)
                 Button("Mount") { model.mount() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.orange)
                     .keyboardShortcut(.defaultAction)
                     .disabled(model.busy)
             }
@@ -243,26 +413,6 @@ struct MountView: View {
         .font(.system(size: 15))
         .padding(20)
         .frame(width: 540)
-        .frame(maxHeight: 560, alignment: .topLeading)
-    }
-
-    private var progressSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let progress = model.progress {
-                ProgressView(value: progress)
-            } else {
-                ProgressView().controlSize(.small)
-            }
-            Text(model.status)
-                .font(.system(size: 14))
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private func fieldLabel(_ title: String) -> some View {
-        Text(title)
-            .font(.system(size: 14))
-            .foregroundStyle(.secondary)
     }
 }
 
@@ -270,71 +420,62 @@ struct CreateVolumeView: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Create volume")
-                .font(.system(size: 24, weight: .bold))
+        VStack(alignment: .leading, spacing: 14) {
+            SheetHeader(icon: "plus.circle", title: "Create volume")
 
             Form {
-                HStack {
-                    TextField("File", text: $model.createPath)
-                    Button("Choose…") { model.chooseCreatePath() }
-                }
-                HStack {
-                    TextField("Size", text: $model.createSize)
-                        .frame(width: 90)
-                    Picker("Unit", selection: $model.createUnit) {
-                        Text("MB").tag("MB")
-                        Text("GB").tag("GB")
+                Section {
+                    HStack {
+                        TextField("File", text: $model.createPath)
+                        Button("Choose…") { model.chooseCreatePath() }
                     }
-                    .labelsHidden()
-                    .frame(width: 90)
-                    TextField("PIM", text: $model.pim)
+                    HStack {
+                        TextField("Size", text: $model.createSize)
+                            .frame(width: 90)
+                        Picker("Unit", selection: $model.createUnit) {
+                            Text("MB").tag("MB")
+                            Text("GB").tag("GB")
+                        }
+                        .labelsHidden()
                         .frame(width: 90)
-                }
-                HStack {
-                    Text("YubiKey slot")
+                        TextField("PIM", text: $model.pim)
+                            .frame(width: 90)
+                    }
                     Picker("YubiKey slot", selection: $model.slot) {
-                        Text("1").tag(1)
-                        Text("2").tag(2)
+                        Text("Slot 1").tag(1)
+                        Text("Slot 2").tag(2)
                     }
                     .pickerStyle(.radioGroup)
                     .horizontalRadioGroupLayout()
-                    .labelsHidden()
+                    Picker("Filesystem", selection: $model.createFS) {
+                        Text("exFAT").tag("exfat")
+                        Text("HFS+").tag("hfs")
+                        Text("APFS").tag("apfs")
+                    }
+                    Picker("Cipher", selection: $model.createCipher) {
+                        Text("AES").tag("aes")
+                        Text("Serpent").tag("serpent")
+                        Text("Twofish").tag("twofish")
+                    }
+                    TextField("Label", text: $model.createLabel)
+                    Toggle("Quick format (skip encrypted-zero fill)", isOn: $model.createQuick)
+                    Toggle("Container only (no filesystem)", isOn: $model.createNoFormat)
+                    SecureField("Passphrase (optional)", text: $model.createPassphrase)
                 }
-                Picker("Filesystem", selection: $model.createFS) {
-                    Text("exFAT").tag("exfat")
-                    Text("HFS+").tag("hfs")
-                    Text("APFS").tag("apfs")
+                if model.needsNetworkVolumes {
+                    Section {
+                        PermissionWarning(model: model)
+                    }
                 }
-                Picker("Cipher", selection: $model.createCipher) {
-                    Text("AES").tag("aes")
-                    Text("Serpent").tag("serpent")
-                    Text("Twofish").tag("twofish")
-                }
-                TextField("Label", text: $model.createLabel)
-                Toggle("Quick format (skip encrypted-zero fill)", isOn: $model.createQuick)
-                Toggle("Container only (no filesystem)", isOn: $model.createNoFormat)
-                SecureField("Passphrase (optional)", text: $model.createPassphrase)
             }
-            .font(.system(size: 15))
+            .formStyle(.grouped)
 
             Text("For a mountable raw volume use exFAT or HFS+. APFS raw containers may not mount.")
                 .font(.system(size: 14))
                 .foregroundStyle(.secondary)
 
-            if model.needsNetworkVolumes {
-                PermissionWarning(model: model)
-            }
-
             if model.busy {
-                if let progress = model.progress {
-                    ProgressView(value: progress)
-                } else {
-                    ProgressView().controlSize(.small)
-                }
-                Text(model.status)
-                    .font(.system(size: 14))
-                    .foregroundStyle(.secondary)
+                ProgressStatus(model: model)
             }
 
             HStack {
@@ -342,6 +483,8 @@ struct CreateVolumeView: View {
                 Button("Cancel") { model.showCreate = false }
                     .disabled(model.busy)
                 Button("Create") { model.createVolume() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.orange)
                     .keyboardShortcut(.defaultAction)
                     .disabled(model.busy)
             }
@@ -356,55 +499,51 @@ struct ChangePasswordView: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Change password")
-                .font(.system(size: 24, weight: .bold))
+        VStack(alignment: .leading, spacing: 14) {
+            SheetHeader(icon: "key", title: "Change password")
 
             Form {
-                HStack {
-                    TextField("Volume file", text: $model.volumePath)
-                    Button("Choose…") { model.chooseVolume() }
-                }
-                HStack {
-                    Text("YubiKey slot")
+                Section {
+                    HStack {
+                        TextField("Volume file", text: $model.volumePath)
+                        Button("Choose…") { model.chooseVolume() }
+                    }
                     Picker("YubiKey slot", selection: $model.slot) {
-                        Text("1").tag(1)
-                        Text("2").tag(2)
+                        Text("Slot 1").tag(1)
+                        Text("Slot 2").tag(2)
                     }
                     .pickerStyle(.radioGroup)
                     .horizontalRadioGroupLayout()
-                    .labelsHidden()
                     TextField("PIM", text: $model.pim)
-                        .frame(width: 90)
+                    SecureField("Current passphrase (if any)", text: $model.changeCurrentPassphrase)
                 }
-                SecureField("Current passphrase (if any)", text: $model.changeCurrentPassphrase)
-                Picker("New passphrase", selection: $model.changeMode) {
-                    ForEach(ChangeMode.allCases) { mode in
-                        Text(mode.title).tag(mode)
+                Section {
+                    Picker("New passphrase", selection: $model.changeMode) {
+                        ForEach(ChangeMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.radioGroup)
+                    if model.changeMode == .setNew {
+                        SecureField("New passphrase", text: $model.changeNewPassphrase)
+                        SecureField("Repeat new passphrase", text: $model.changeConfirmPassphrase)
+                    }
+                    TextField("New PIM (empty = keep)", text: $model.changeNewPIM)
+                }
+                if model.needsNetworkVolumes {
+                    Section {
+                        PermissionWarning(model: model)
                     }
                 }
-                .pickerStyle(.radioGroup)
-                if model.changeMode == .setNew {
-                    SecureField("New passphrase", text: $model.changeNewPassphrase)
-                    SecureField("Repeat new passphrase", text: $model.changeConfirmPassphrase)
-                }
-                TextField("New PIM (empty = keep)", text: $model.changeNewPIM)
             }
-            .font(.system(size: 15))
+            .formStyle(.grouped)
 
             Text("The current passphrase is kept unless you choose Set new or Remove.")
                 .font(.system(size: 14))
                 .foregroundStyle(.secondary)
 
-            if model.needsNetworkVolumes {
-                PermissionWarning(model: model)
-            }
-
             if model.busy {
-                ProgressView().controlSize(.small)
-                Text(model.status)
-                    .font(.system(size: 14))
-                    .foregroundStyle(.secondary)
+                ProgressStatus(model: model)
             }
 
             HStack {
@@ -412,6 +551,8 @@ struct ChangePasswordView: View {
                 Button("Cancel") { model.showChange = false }
                     .disabled(model.busy)
                 Button("Change") { model.changePassword() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.orange)
                     .keyboardShortcut(.defaultAction)
                     .disabled(model.busy)
             }
@@ -427,8 +568,7 @@ struct PasswordView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(model.passwordReady ? "VeraCrypt password" : "Show password")
-                .font(.system(size: 24, weight: .bold))
+            SheetHeader(icon: "eye", title: model.passwordReady ? "VeraCrypt password" : "Show password")
 
             if model.passwordReady {
                 Text("Anyone with this password can open the volume.")
@@ -438,11 +578,11 @@ struct PasswordView: View {
                     Text(model.password)
                         .font(.system(size: 22, design: .monospaced))
                         .textSelection(.enabled)
-                        .padding(8)
+                        .padding(10)
                 }
-                .frame(height: 54)
+                .frame(height: 58)
                 .background(Color(nsColor: .textBackgroundColor))
-                .cornerRadius(6)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 HStack {
                     Button("Copy") { model.copyPassword() }
                     Spacer()
@@ -451,35 +591,31 @@ struct PasswordView: View {
                         model.passwordReady = false
                         model.showPassword = false
                     }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.orange)
                     .keyboardShortcut(.defaultAction)
                 }
             } else {
                 Form {
-                    HStack {
-                        TextField("Volume file", text: $model.volumePath)
-                        Button("Choose…") { model.chooseVolume() }
-                    }
-                    HStack {
-                        Text("YubiKey slot")
+                    Section {
+                        HStack {
+                            TextField("Volume file", text: $model.volumePath)
+                            Button("Choose…") { model.chooseVolume() }
+                        }
                         Picker("YubiKey slot", selection: $model.slot) {
-                            Text("1").tag(1)
-                            Text("2").tag(2)
+                            Text("Slot 1").tag(1)
+                            Text("Slot 2").tag(2)
                         }
                         .pickerStyle(.radioGroup)
                         .horizontalRadioGroupLayout()
-                        .labelsHidden()
                         TextField("PIM", text: $model.pim)
-                            .frame(width: 90)
+                        SecureField("Passphrase (optional)", text: $model.passphrase)
                     }
-                    SecureField("Passphrase (optional)", text: $model.passphrase)
                 }
-                .font(.system(size: 15))
+                .formStyle(.grouped)
 
                 if model.busy {
-                    ProgressView().controlSize(.small)
-                    Text(model.status)
-                        .font(.system(size: 14))
-                        .foregroundStyle(.secondary)
+                    ProgressStatus(model: model)
                 }
 
                 HStack {
@@ -487,6 +623,8 @@ struct PasswordView: View {
                     Button("Cancel") { model.showPassword = false }
                         .disabled(model.busy)
                     Button("Show") { model.fetchPassword() }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.orange)
                         .keyboardShortcut(.defaultAction)
                         .disabled(model.busy)
                 }
@@ -503,30 +641,41 @@ struct PermissionsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Permissions")
-                .font(.system(size: 24, weight: .bold))
+            SheetHeader(icon: "lock.shield", title: "Permissions")
             Text("macOS grants these per app and per user account. Restart ykVera after changing them.")
                 .font(.system(size: 14))
                 .foregroundStyle(.secondary)
 
-            HStack(spacing: 8) {
-                Image(systemName: model.inputMonitoring ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                    .foregroundStyle(model.inputMonitoring ? .green : .orange)
-                Text("Input Monitoring: \(model.inputMonitoring ? "granted" : "not granted")")
-                Spacer()
-                Button("Open Settings") { model.openInputMonitoringSettings() }
-                Button("Recheck") { model.recheckPermissions() }
-                Button("Test YubiKey") { model.testPermissionsAndYubiKey() }
-                    .disabled(model.busy)
+            Form {
+                Section("Input Monitoring") {
+                    HStack(spacing: 8) {
+                        Image(systemName: model.inputMonitoring ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(model.inputMonitoring ? .green : .orange)
+                        Text(model.inputMonitoring ? "Granted" : "Not granted")
+                        Spacer()
+                        Button("Open Settings") { model.openInputMonitoringSettings() }
+                        Button("Recheck") { model.recheckPermissions() }
+                    }
+                    Button("Test YubiKey slot 1") { model.testPermissionsAndYubiKey() }
+                        .disabled(model.busy)
+                    Text("Needed to talk to the YubiKey over HID.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                }
+                Section("Network Volumes") {
+                    HStack(spacing: 8) {
+                        Image(systemName: "folder.badge.questionmark")
+                            .foregroundStyle(model.needsNetworkVolumes ? .orange : .secondary)
+                        Text(model.needsNetworkVolumes ? "Needed by FUSE-T" : "Checked on first mount/create")
+                        Spacer()
+                        Button("Open Files and Folders Settings") { model.openFilesSettings() }
+                    }
+                    Text("FUSE-T exposes the decrypted image as a network volume.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                }
             }
-
-            HStack(spacing: 8) {
-                Image(systemName: "folder.badge.questionmark")
-                    .foregroundStyle(model.needsNetworkVolumes ? .orange : .secondary)
-                Text("Network Volumes: \(model.needsNetworkVolumes ? "needed" : "checked on first mount/create")")
-                Spacer()
-                Button("Open Files and Folders Settings") { model.openFilesSettings() }
-            }
+            .formStyle(.grouped)
 
             if model.busy {
                 ProgressView().controlSize(.small)
@@ -534,10 +683,13 @@ struct PermissionsView: View {
             Text(model.status)
                 .font(.system(size: 14))
                 .foregroundStyle(.secondary)
+                .lineLimit(4)
 
             HStack {
                 Spacer()
                 Button("Close") { model.showPermissions = false }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.orange)
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -559,6 +711,6 @@ struct PermissionWarning: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.orange.opacity(0.12))
-        .cornerRadius(8)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }

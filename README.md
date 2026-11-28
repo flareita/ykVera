@@ -120,7 +120,8 @@ open dist/ykVera.app
 ```
 
 See `gui/README.md` for permissions, the self-signed certificate setup, the JSON
-protocol and the HID harness.
+protocol and the HID harness. Run `scripts/make-signing-cert.sh` once so rebuilds
+keep the same signing identity and macOS does not ask for permissions again.
 
 ## YubiKey setup
 

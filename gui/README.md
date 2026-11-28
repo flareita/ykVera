@@ -50,18 +50,28 @@ open dist/ykVera.app
 NDJSON stdout and stderr lines like create/mount do.
 
 `build-app.py` copies `gui/AppIcon.icns` into the bundle; if the icon is missing it
-regenerates it with `make-icon.swift` and `make-icns.py`. It signs ad-hoc by default. Ad-hoc signatures change on every build,
-so macOS may forget the Input Monitoring grant after a rebuild. For a stable
-signature, create a self-signed **Code Signing** certificate in Keychain Access
-(Certificate Assistant → Create a Certificate → Self Signed Root → Code Signing),
-trust it for code signing, and build with:
+regenerates it with `make-icon.swift` and `make-icns.py`.
+
+Ad-hoc signatures change on every build, so macOS may forget Input Monitoring and
+Network Volumes. Run this once in your normal Terminal (not from a restricted or
+headless shell):
 
 ```sh
-python3 scripts/build-app.py --identity "YkVera Self Signed"
+cd /Users/admin/Scripts/ykVera
+bash scripts/make-signing-cert.sh
+python3 scripts/build-app.py
 ```
 
-Then grant the app the permissions it asks for. The YubiKey test and all volume
-operations default to slot 1; touch the YubiKey when prompted.
+The script creates a local self-signed Code Signing identity in a dedicated
+keychain, trusts it, and `build-app.py` uses it automatically on every build. If
+the trust prompt appears, approve it. If the script says the certificate is not
+trusted, open Keychain Access → login → `ykVera Self Signed` → Trust → Code
+Signing → Always Trust, then rerun the build.
+
+Grant Input Monitoring and Network Volumes one final time after switching from
+ad-hoc to the stable identity; subsequent rebuilds keep the same identity. The
+YubiKey test and all volume operations default to slot 1; touch the YubiKey when
+prompted.
 
 ## Permissions
 
