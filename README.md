@@ -21,7 +21,7 @@ ykvera does **not** encrypt an existing plaintext file, partition, or disk in
 place: create a volume and copy the data into it.
 
 It can, however, take over an existing VeraCrypt volume within the supported
-cipher/KDF subset without touching the data: `ykvera passwd -old-password-stdin`
+cipher/KDF subset without touching the data: `ykvera change-password -old-password-stdin`
 re-encrypts only the two headers with a new salt and the YubiKey-derived
 password (see [Adopting an existing volume](#adopting-an-existing-volume)).
 
@@ -86,7 +86,8 @@ account where ykvera works does not authorize another account:
 - **Local Network**: only if you switch FUSE-T to its SMB backend with
   `YKVERA_FUSE_OPTS="-o backend=smb"`.
 
-Restart the terminal after changing these permissions.
+Restart the terminal after changing these permissions. When macOS denies access, ykvera
+prints these steps alongside the underlying error.
 
 ## Build
 
@@ -130,12 +131,16 @@ modes give different responses for the same challenge.
 ```sh
 ykvera create -size 20G -fs apfs -label Vault ~/vault.hc   # touch the key when asked
 ykvera mount ~/vault.hc                                    # → /Volumes/Vault
-ykvera passwd ~/vault.hc                                   # change passphrase/PIM, rotate the salt
+ykvera show-password ~/vault.hc                            # print the recovery password
+ykvera change-password ~/vault.hc                          # change passphrase/PIM, rotate the salt
 ykvera list
 ykvera unmount ~/vault.hc                                  # or /Volumes/Vault, or /dev/diskN
 ```
 
-Flags shared by `create`, `mount`, `passwd` and `password`:
+The short names `passwd` and `password` still work as aliases for
+`change-password` and `show-password`; `display-password` is also accepted.
+
+Flags shared by `create`, `mount`, `change-password` and `show-password`:
 
 - `-slot 1|2`
 - `-passphrase[=VALUE]`: append a passphrase to the response. This gives two factors.
@@ -163,7 +168,7 @@ Flags shared by `create`, `mount`, `passwd` and `password`:
 
 The background server logs to `$TMPDIR/ykvera-<uid>.log`.
 
-`passwd` flags:
+`change-password` flags:
 
 - `-passphrase`: the current volume has a passphrase; ykvera prompts for it. The new
   password keeps that passphrase unless you pass one of the next two flags.
@@ -175,7 +180,7 @@ The background server logs to `$TMPDIR/ykvera-<uid>.log`.
 
 ## Changing the password
 
-`ykvera passwd ~/vault.hc` changes the password without re-encrypting the data:
+`ykvera change-password ~/vault.hc` changes the password without re-encrypting the data:
 it generates a fresh salt, derives the new password from the YubiKey (plus the
 new passphrase, if any) and rewrites the primary and backup headers. The master
 key and the encrypted data are untouched, so the operation is fast.
@@ -187,24 +192,25 @@ make the volume unreadable by ykvera.
 
 To move a volume to a different YubiKey (a different HMAC secret):
 
-1. Run `ykvera password vol.hc` with the old key and copy the printed password.
+1. Run `ykvera show-password vol.hc` with the old key and copy the printed password.
 2. Program the new key.
 3. With the new key connected, run
-   `printf '%s\n' "$OLD_PASSWORD" | ykvera passwd -old-password-stdin vol.hc`.
+   `printf '%s\n' "$OLD_PASSWORD" | ykvera change-password -old-password-stdin vol.hc`.
 
-If the current volume uses a passphrase, `passwd -passphrase` keeps it by default:
-the passphrase is asked once and reused for the new password. Pass `-new-passphrase`
-to replace it, or `-no-new-passphrase` to remove it. The volume must be unmounted.
+If the current volume uses a passphrase, `change-password -passphrase` keeps it by
+default: the passphrase is asked once and reused for the new password. Pass
+`-new-passphrase` to replace it, or `-no-new-passphrase` to remove it. The volume must
+be unmounted.
 
 ## Adopting an existing volume
 
-`ykvera passwd -old-password-stdin` also adopts a volume created by stock
+`ykvera change-password -old-password-stdin` also adopts a volume created by stock
 VeraCrypt, within the supported cipher/KDF subset (AES/Serpent/Twofish + SHA-512). The
 data is not touched: only the headers are re-encrypted with a new salt and the
 YubiKey-derived password.
 
 ```sh
-printf '%s\n' "$CURRENT_PASSWORD" | ykvera passwd -old-password-stdin ~/old.hc
+printf '%s\n' "$CURRENT_PASSWORD" | ykvera change-password -old-password-stdin ~/old.hc
 ```
 
 From then on `ykvera mount ~/old.hc` unlocks it with the YubiKey. If the volume
@@ -233,13 +239,14 @@ to the portable per-block path.
 ## Recovery
 
 ```sh
-ykvera password ~/vault.hc     # prints the 40-hex-character password (+ passphrase)
+ykvera show-password ~/vault.hc     # prints the 40-hex-character password (+ passphrase)
 ```
 
 Type that password (and the PIM, if you set one) into stock VeraCrypt to open the volume
 without ykvera. You still need the YubiKey to compute it, unless you saved the password
 or the HMAC secret offline. If you change the password with stock VeraCrypt, ykvera stops
-working for that volume because VeraCrypt picks its own salt; use `ykvera passwd` instead.
+working for that volume because VeraCrypt picks its own salt; use `ykvera change-password`
+instead.
 
 ## Tested vs. not yet tested
 
@@ -269,7 +276,7 @@ cgofuse and go-hid APIs, but **has not run on a Mac yet**. Things to check first
 ## Layout
 
 ```
-cmd/ykvera            CLI (create, mount, unmount, list, passwd, password, internal __serve)
+cmd/ykvera            CLI (create, mount, unmount, list, change-password, show-password, internal __serve)
 internal/vc           VeraCrypt header format, PBKDF2, AES/Serpent/Twofish XTS sector I/O, creation, rekey
 internal/yk           YubiKey OTP HMAC-SHA1 challenge-response (macOS HID transport)
 internal/mount        FUSE image filesystem + hdiutil (macOS), mount state files

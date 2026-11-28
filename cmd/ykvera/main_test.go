@@ -303,3 +303,31 @@ func TestPasswdChangesPassphrase(t *testing.T) {
 	}
 	assertOpensWith(t, path, 1, "new")
 }
+
+func TestCanonicalCommand(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{"create", "create"},
+		{"mount", "mount"},
+		{"unmount", "unmount"},
+		{"umount", "unmount"},
+		{"dismount", "unmount"},
+		{"list", "list"},
+		{"ls", "list"},
+		{"change-password", "change-password"},
+		{"passwd", "change-password"},
+		{"change", "change-password"},
+		{"show-password", "show-password"},
+		{"password", "show-password"},
+		{"display-password", "show-password"},
+		{"bench", "bench"},
+		{"__serve", "__serve"},
+		{"help", "help"},
+		{"-h", "-h"},
+		{"bogus", "bogus"},
+	}
+	for _, tt := range tests {
+		if got := canonicalCommand(tt.in); got != tt.want {
+			t.Errorf("canonicalCommand(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}

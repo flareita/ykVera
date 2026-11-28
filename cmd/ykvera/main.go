@@ -27,13 +27,19 @@ import (
 const usage = `ykvera - VeraCrypt volumes unlocked by a YubiKey (HMAC-SHA1 challenge-response)
 
 Usage:
-  ykvera create   [flags] FILE      create and format a new volume
-  ykvera mount    [flags] FILE      unlock and mount (runs in the background)
-  ykvera unmount  [-force] FILE|MOUNTPOINT|DEV
-  ykvera list                       show mounted volumes
-  ykvera passwd   [flags] FILE      change password/PIM, or adopt an existing volume
-  ykvera password [flags] FILE      print the VeraCrypt password (recovery with stock VeraCrypt)
-  ykvera bench                      measure cipher speed on this machine
+  ykvera create          [flags] FILE   create and format a new volume
+  ykvera mount           [flags] FILE   unlock and mount (runs in the background)
+  ykvera unmount         [-force] FILE|MOUNTPOINT|DEV
+  ykvera list                           show mounted volumes
+  ykvera change-password [flags] FILE   change password/PIM, or adopt an existing volume
+  ykvera show-password   [flags] FILE   print the VeraCrypt password (recovery with stock VeraCrypt)
+  ykvera bench                          measure cipher speed on this machine
+
+Aliases:
+  passwd, change = change-password
+  password, display-password = show-password
+  umount, dismount = unmount
+  ls = list
 
 Common flags:
   -slot N         YubiKey slot holding the HMAC-SHA1 secret (default 2)
@@ -48,19 +54,20 @@ func main() {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
 	}
+	raw := os.Args[1]
 	var err error
-	switch cmd, args := os.Args[1], os.Args[2:]; cmd {
+	switch cmd, args := canonicalCommand(raw), os.Args[2:]; cmd {
 	case "create":
 		err = cmdCreate(args)
 	case "mount":
 		err = cmdMount(args)
-	case "unmount", "umount", "dismount":
+	case "unmount":
 		err = cmdUnmount(args)
-	case "list", "ls":
+	case "list":
 		err = cmdList()
-	case "passwd", "change":
+	case "change-password":
 		err = cmdPasswd(args)
-	case "password":
+	case "show-password":
 		err = cmdPassword(args)
 	case "bench":
 		err = cmdBench()
@@ -69,13 +76,30 @@ func main() {
 	case "-h", "--help", "help":
 		fmt.Print(usage)
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command %q\n\n%s", cmd, usage)
+		fmt.Fprintf(os.Stderr, "unknown command %q\n\n%s", raw, usage)
 		os.Exit(2)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "ykvera:", err)
 		os.Exit(1)
 	}
+}
+
+// canonicalCommand maps the aliases to the primary command names, so the
+// similar-looking "passwd" and "password" are spelled out as
+// change-password and show-password.
+func canonicalCommand(cmd string) string {
+	switch cmd {
+	case "passwd", "change":
+		return "change-password"
+	case "password", "display-password":
+		return "show-password"
+	case "umount", "dismount":
+		return "unmount"
+	case "ls":
+		return "list"
+	}
+	return cmd
 }
 
 // ---- unlocking ----
@@ -517,7 +541,7 @@ func serve(vol *vc.Volume, abs, mp string, ready func(*mount.State, error)) erro
 	}
 }
 
-// ---- unmount / list / password ----
+// ---- unmount / list / show-password ----
 
 func cmdUnmount(args []string) error {
 	fs := flag.NewFlagSet("unmount", flag.ExitOnError)
@@ -570,7 +594,7 @@ func cmdList() error {
 }
 
 func cmdPassword(args []string) error {
-	fs := flag.NewFlagSet("password", flag.ExitOnError)
+	fs := flag.NewFlagSet("show-password", flag.ExitOnError)
 	var k keyFlags
 	k.register(fs)
 	pos := parseInterspersed(fs, args)
@@ -595,10 +619,10 @@ func cmdPassword(args []string) error {
 	return nil
 }
 
-// ---- passwd ----
+// ---- change-password ----
 
 func cmdPasswd(args []string) error {
-	fs := flag.NewFlagSet("passwd", flag.ExitOnError)
+	fs := flag.NewFlagSet("change-password", flag.ExitOnError)
 	var k keyFlags
 	k.register(fs)
 	fs.Lookup("passphrase").Usage = "current volume passphrase (prompted; kept unless -new-passphrase/-no-new-passphrase)"

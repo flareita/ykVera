@@ -5,6 +5,7 @@ package yk
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	hid "github.com/sstallion/go-hid"
 )
@@ -52,9 +53,20 @@ func openOTP() (*hidTransport, error) {
 	d, err := hid.OpenPath(path)
 	if err != nil {
 		hid.Exit()
-		return nil, fmt.Errorf("yk: open YubiKey: %w (macOS may require Input Monitoring permission for your terminal)", err)
+		return nil, ykOpenError(err)
 	}
 	return &hidTransport{d: d}, nil
+}
+
+// ykOpenError turns the IOKit permission failure into an actionable message.
+func ykOpenError(err error) error {
+	msg := err.Error()
+	if strings.Contains(msg, "not permitted") || strings.Contains(msg, "0xE00002E2") || strings.Contains(msg, "kIOReturnNotPermitted") {
+		return fmt.Errorf("yk: macOS denied access to the YubiKey (Input Monitoring permission).\n"+
+			"Grant it to your terminal in System Settings > Privacy & Security > Input Monitoring, then restart the terminal.\n"+
+			"Underlying error: %w", err)
+	}
+	return fmt.Errorf("yk: open YubiKey: %w", err)
 }
 
 func (t *hidTransport) getFeature() ([reportSize]byte, error) {

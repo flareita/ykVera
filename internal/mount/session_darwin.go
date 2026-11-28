@@ -143,17 +143,26 @@ func fuseOptions() []string {
 	return opts
 }
 
-// fuseTHint explains the permission FUSE-T needs when hdiutil cannot read the
-// image. FUSE-T exposes the image as an NFS volume, and macOS gates access to
-// it per user account (and per terminal app).
-func fuseTHint() string {
+const networkVolumesHint = `macOS may be blocking access to FUSE-T's network volume.
+Grant "Network Volumes" to your terminal in System Settings > Privacy & Security > Files and Folders, then restart the terminal.`
+
+// fuseTInUse reports whether cgofuse will load FUSE-T rather than macFUSE.
+func fuseTInUse() bool {
 	if _, err := os.Stat("/usr/local/lib/libfuse-t.dylib"); err != nil {
+		return false
+	}
+	_, err := os.Stat("/usr/local/lib/libfuse.2.dylib")
+	return err != nil // cgofuse prefers macFUSE when both are installed
+}
+
+// fuseTHint explains the permission FUSE-T needs when mounting or reading the
+// image fails. FUSE-T exposes the image as a network volume, and macOS gates
+// access to it per user account (and per terminal app).
+func fuseTHint() string {
+	if !fuseTInUse() {
 		return ""
 	}
-	if _, err := os.Stat("/usr/local/lib/libfuse.2.dylib"); err == nil {
-		return "" // cgofuse prefers macFUSE when both are installed
-	}
-	return "\n\nhint: FUSE-T serves the image as a network volume; allow \"Network Volumes\" for your terminal in System Settings > Privacy & Security > Files and Folders, then restart the terminal."
+	return "\n\nhint: " + networkVolumesHint
 }
 
 // AttachOptions control how the decrypted image is attached.
@@ -198,7 +207,7 @@ func Start(vol *vc.Volume, opt AttachOptions) (*Session, error) {
 			close(s.mountDone)
 		}()
 		if !host.Mount(dir, fuseOptions()) {
-			err = errors.New("FUSE mount failed (see messages above)")
+			err = errors.New("FUSE mount failed (see messages above)" + fuseTHint())
 		}
 	}()
 
@@ -212,7 +221,7 @@ func Start(vol *vc.Volume, opt AttachOptions) (*Session, error) {
 		return nil, s.mountErr
 	case <-time.After(30 * time.Second):
 		host.Unmount()
-		return nil, errors.New("timed out waiting for the FUSE mount")
+		return nil, errors.New("timed out waiting for the FUSE mount" + fuseTHint())
 	}
 
 	// cgofuse calls Init (and closes fs.ready) before FUSE-T's NFS/SMB backend
@@ -246,7 +255,10 @@ func (s *Session) waitImage(timeout time.Duration) error {
 		default:
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("FUSE mount did not expose %s within %s: check FUSE-T/macFUSE permissions (Local Network/Network Volumes); FUSE-T logs to ~/Library/Logs/fuse-t/fuse-t.log, and the backend can be overridden with YKVERA_FUSE_OPTS", imageName, timeout)
+			if fuseTInUse() {
+				return fmt.Errorf("FUSE mount did not expose %s within %s.\n%s\nFUSE-T log: ~/Library/Logs/fuse-t/fuse-t.log", imageName, timeout, networkVolumesHint)
+			}
+			return fmt.Errorf("FUSE mount did not expose %s within %s; check the FUSE-T/macFUSE messages above", imageName, timeout)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}

@@ -59,6 +59,9 @@ func TestWaitImageTimeout(t *testing.T) {
 	if !strings.Contains(err.Error(), imageName) {
 		t.Fatalf("error %q does not name %s", err, imageName)
 	}
+	if fuseTInUse() && !strings.Contains(err.Error(), "Network Volumes") {
+		t.Fatalf("error %q does not mention the Network Volumes permission", err)
+	}
 }
 
 func TestFuseOptionsDoNotForceBackend(t *testing.T) {
