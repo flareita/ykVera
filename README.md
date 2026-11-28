@@ -1,0 +1,199 @@
+# ykvera
+
+A command-line tool for macOS that creates and mounts **VeraCrypt volumes unlocked by a
+YubiKey** (HMAC-SHA1 challenge-response) instead of a typed password.
+
+The volumes are ordinary VeraCrypt volumes, so stock VeraCrypt can always open them
+(see [Recovery](#recovery)).
+
+## Scope
+
+| Supported | Not supported |
+|---|---|
+| File-hosted volumes | Partitions and devices, system encryption |
+| AES-256-XTS or Twofish-256-XTS, with PBKDF2-HMAC-SHA512 | Serpent, Camellia, Kuznyechik, cascades, other hashes, Argon2 |
+| Normal volumes with an optional PIM | Hidden volumes, keyfiles, TrueCrypt mode |
+| macOS | Linux, for now |
+
+## How it works
+
+```
+salt (first 64 bytes of the volume, unencrypted)
+   │  YubiKey HMAC-SHA1, slot 2
+   ▼
+20-byte response ──hex──► "3f9a…c1" (+ optional passphrase) = VeraCrypt password
+   │  PBKDF2-SHA512 (500k iterations, or by PIM)
+   ▼
+header key ──► decrypt header ──► master key ──► AES-XTS sectors
+                                                   │
+FUSE (FUSE-T or macFUSE): private dir/volume.img ◄─┘  (decrypted, raw)
+   │  hdiutil attach -imagekey diskimage-class=CRawDiskImage
+   ▼
+/dev/diskN ──► /Volumes/<label>
+```
+
+- **The challenge is the volume's own salt.** Every volume gets a different password, and
+  you don't have to keep any extra file next to it. `create` writes the backup header
+  with the same salt, so the same YubiKey response also opens the backup header.
+- **Mounting works the way VeraCrypt does it on macOS:** a FUSE filesystem serves the
+  decrypted image and `hdiutil` attaches it as a raw disk. The FUSE options are taken
+  from VeraCrypt's own macOS code.
+- `mount` returns once the volume is mounted. A detached `ykvera __serve` process keeps
+  serving FUSE until you run `ykvera unmount` or eject the disk in Finder.
+- `unmount` runs `hdiutil detach` first and stops FUSE afterwards. If the volume is busy,
+  you get the error and the volume stays mounted; it is never pulled out from under
+  open files.
+
+## Requirements
+
+- macOS with Xcode Command Line Tools (`xcode-select --install`). cgo needs clang.
+- Go 1.26 or newer.
+- **FUSE-T** (https://www.fuse-t.org) or **macFUSE**. FUSE-T needs no kernel
+  extension. cgofuse loads macFUSE if both are installed.
+- A YubiKey with the OTP application enabled and a slot set up for HMAC-SHA1.
+
+hidapi is bundled through `github.com/sstallion/go-hid`, so there is nothing to install
+from Homebrew.
+
+## Build
+
+```sh
+go build -o ykvera ./cmd/ykvera
+go test ./...
+```
+
+## YubiKey setup
+
+```sh
+# Generate a random HMAC-SHA1 secret in slot 2. Add --touch to require a tap.
+ykman otp chalresp --generate 2
+```
+
+**Make a backup key.** If the only key is lost, the volume is gone. Program the same
+secret into two keys:
+
+```sh
+SECRET=$(openssl rand -hex 20)
+ykman otp chalresp 2 "$SECRET"        # key 1
+ykman otp chalresp 2 "$SECRET"        # key 2 (swap keys and run again)
+unset SECRET                          # or write it down and store it offline
+```
+
+Use the same tool and the same options on both keys. Fixed-64 and variable-length slot
+modes give different responses for the same challenge.
+
+## Usage
+
+```sh
+ykvera create -size 20G -fs apfs -label Vault ~/vault.hc   # touch the key when asked
+ykvera mount ~/vault.hc                                    # → /Volumes/Vault
+ykvera list
+ykvera unmount ~/vault.hc                                  # or /Volumes/Vault, or /dev/diskN
+```
+
+Flags shared by `create`, `mount` and `password`:
+
+- `-slot 1|2`
+- `-passphrase`: also prompt for a passphrase, which is appended to the response. This
+  gives two factors.
+- `-pim N`
+
+`create` flags:
+
+- `-cipher aes|twofish` (default `aes`). AES uses the CPU's AES instructions and is
+  much faster. Twofish runs in software; pick it only if you specifically want a
+  non-AES cipher. `mount` detects the cipher by itself, as VeraCrypt does. Run
+  `ykvera bench` to compare their speed on your machine.
+- `-fs apfs|hfs|exfat`. Pick exFAT if you also want to open the volume with VeraCrypt
+  on Windows or Linux.
+- `-quick`: skip the encrypted-zero fill.
+- `-no-format`: create the encrypted container only.
+
+`mount` flags:
+
+- `-ro`: read-only.
+- `-mountpoint DIR`
+- `-f`: stay in the foreground; Ctrl-C unmounts.
+
+The background server logs to `$TMPDIR/ykvera-<uid>.log`.
+
+## Benchmark
+
+```sh
+ykvera bench
+```
+
+`bench` measures sector-encryption speed on one core, cipher only, for:
+
+- the ciphers ykvera actually uses: AES-XTS and Twofish-XTS from Go's `x/crypto`;
+- **AES-XTS through Apple CommonCrypto** (macOS only). It first runs a self-test that
+  checks the output is byte-identical to the VeraCrypt-compatible Go XTS. Run
+  `go test ./internal/ccxts` for the same check;
+- **Adiantum** (`lukechampine.com/adiantum`), for comparison. It is not a VeraCrypt
+  format.
+
+Go's XTS encrypts one 16-byte block at a time, so even with hardware AES it reaches only
+a few hundred MB/s. On a Linux/WSL x86 machine: AES-XTS 336 MB/s, Twofish-XTS 80 MB/s,
+Adiantum 626 MB/s (512-byte sectors) and 1640 MB/s (4096-byte sectors). Apple Silicon
+will give different numbers. Adiantum's NH hash has no ARM64 assembly there.
+
+## Recovery
+
+```sh
+ykvera password ~/vault.hc     # prints the 40-hex-character password (+ passphrase)
+```
+
+Type that password (and the PIM, if you set one) into stock VeraCrypt to open the volume
+without ykvera. You still need the YubiKey to compute it, unless you saved the password
+or the HMAC secret offline. If you change the password in stock VeraCrypt, ykvera stops
+working for that volume.
+
+## Tested vs. not yet tested
+
+Tested on Linux by `go test ./...`:
+
+- Opening a real VeraCrypt-made SHA-512/AES volume from cryptsetup's test suite,
+  and decrypting a real TrueCrypt-made Twofish-XTS volume (same sector format)
+  (`internal/vc/testdata`).
+- Wrong password and wrong PIM.
+- Create, reopen, unaligned writes, and fallback to the backup header.
+- The YubiKey HID frame and response protocol, against a simulated key (including the
+  touch-wait path).
+- hdiutil plist parsing.
+
+The darwin-only code (`hid_darwin.go`, `session_darwin.go`) type-checks against the real
+cgofuse and go-hid APIs, but **has not run on a Mac yet**. Things to check first:
+
+1. **YubiKey on macOS.** It may ask for *Input Monitoring* permission for the terminal,
+   because the OTP interface is a HID keyboard.
+2. **FUSE plus hdiutil as a normal user.** VeraCrypt adds `allow_other` only when running
+   as root. Extra FUSE options can be passed with `YKVERA_FUSE_OPTS="-o foo"`.
+3. **`newfs_apfs` on the raw attached disk.** If it complains, use `-fs hfs` or
+   `-fs exfat`.
+
+## Layout
+
+```
+cmd/ykvera            CLI (create, mount, unmount, list, password, internal __serve)
+internal/vc           VeraCrypt header format, PBKDF2, AES-XTS sector I/O, volume creation
+internal/yk           YubiKey OTP HMAC-SHA1 challenge-response (macOS HID transport)
+internal/mount        FUSE image filesystem + hdiutil (macOS), mount state files
+internal/ccxts        AES-XTS via Apple CommonCrypto (benchmark + self-test only, for now)
+```
+
+Linux later: implement `internal/yk` over hidraw, and in place of FUSE either map the
+volume with dm-crypt through libcryptsetup or reuse cgofuse plus a loop device.
+
+## License
+
+ykvera is licensed under the Apache License, Version 2.0. See `LICENSE` and
+`NOTICE`.
+
+Third-party components, the VeraCrypt/TrueCrypt attribution for the macOS FUSE
+option values, and the GPL-2.0 test fixtures are documented in
+`THIRD_PARTY_NOTICES.md` (full texts in `LICENSES/`).
+
+VeraCrypt and TrueCrypt are trademarks of their respective owners. ykvera is
+not affiliated with, endorsed by, or sponsored by IDRIX, AM Crypto, or the
+VeraCrypt or TrueCrypt projects. "VeraCrypt" is used only to describe format
+compatibility.

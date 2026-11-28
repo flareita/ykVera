@@ -1,0 +1,546 @@
+// Command ykvera creates and mounts VeraCrypt volumes unlocked with YubiKey
+// HMAC-SHA1 challenge-response instead of a typed password.
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"golang.org/x/term"
+
+	"ykvera/internal/mount"
+	"ykvera/internal/vc"
+	"ykvera/internal/yk"
+)
+
+const usage = `ykvera - VeraCrypt volumes unlocked by a YubiKey (HMAC-SHA1 challenge-response)
+
+Usage:
+  ykvera create   [flags] FILE      create and format a new volume
+  ykvera mount    [flags] FILE      unlock and mount (runs in the background)
+  ykvera unmount  [-force] FILE|MOUNTPOINT|DEV
+  ykvera list                       show mounted volumes
+  ykvera password [flags] FILE      print the VeraCrypt password (recovery with stock VeraCrypt)
+  ykvera bench                      measure cipher speed on this machine
+
+Common flags:
+  -slot N         YubiKey slot holding the HMAC-SHA1 secret (default 2)
+  -passphrase     also ask for a passphrase (appended to the YubiKey response)
+  -pim N          VeraCrypt PIM (default 0 = 500000 PBKDF2 iterations)
+
+Run "ykvera <command> -h" for command flags.
+`
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	}
+	var err error
+	switch cmd, args := os.Args[1], os.Args[2:]; cmd {
+	case "create":
+		err = cmdCreate(args)
+	case "mount":
+		err = cmdMount(args)
+	case "unmount", "umount", "dismount":
+		err = cmdUnmount(args)
+	case "list", "ls":
+		err = cmdList()
+	case "password":
+		err = cmdPassword(args)
+	case "bench":
+		err = cmdBench()
+	case "__serve":
+		err = cmdServe(args)
+	case "-h", "--help", "help":
+		fmt.Print(usage)
+	default:
+		fmt.Fprintf(os.Stderr, "unknown command %q\n\n%s", cmd, usage)
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "ykvera:", err)
+		os.Exit(1)
+	}
+}
+
+// ---- unlocking ----
+
+type keyFlags struct {
+	slot       int
+	passphrase bool
+	pim        int
+}
+
+func (k *keyFlags) register(fs *flag.FlagSet) {
+	fs.IntVar(&k.slot, "slot", 2, "YubiKey slot (1 or 2)")
+	fs.BoolVar(&k.passphrase, "passphrase", false, "also ask for a passphrase")
+	fs.IntVar(&k.pim, "pim", 0, "VeraCrypt PIM")
+}
+
+// passwordFunc returns a vc.PasswordFunc that asks the YubiKey, using the
+// header salt as the challenge. The passphrase (if any) is asked once.
+func (k *keyFlags) passwordFunc(confirm bool) (vc.PasswordFunc, func(), error) {
+	var phrase []byte
+	if k.passphrase {
+		var err error
+		if phrase, err = readSecret("Passphrase: "); err != nil {
+			return nil, nil, err
+		}
+		if confirm {
+			again, err := readSecret("Repeat passphrase: ")
+			if err != nil {
+				return nil, nil, err
+			}
+			if string(again) != string(phrase) {
+				return nil, nil, errors.New("passphrases do not match")
+			}
+			clear(again)
+		}
+	}
+	fn := func(salt []byte) ([]byte, error) {
+		fmt.Fprintf(os.Stderr, "Asking YubiKey (slot %d)...\n", k.slot)
+		resp, err := yk.ChallengeResponse(k.slot, salt, func() {
+			fmt.Fprintln(os.Stderr, "Touch your YubiKey.")
+		})
+		if err != nil {
+			return nil, err
+		}
+		pw := yk.Password(resp, phrase)
+		clear(resp)
+		return pw, nil
+	}
+	return fn, func() { clear(phrase) }, nil
+}
+
+func readSecret(prompt string) ([]byte, error) {
+	fmt.Fprint(os.Stderr, prompt)
+	defer fmt.Fprintln(os.Stderr)
+	return term.ReadPassword(int(os.Stdin.Fd()))
+}
+
+// capture wraps a PasswordFunc and remembers the password that was produced,
+// so it can be handed to a child process or reused without another touch.
+func capture(fn vc.PasswordFunc, got *[]byte) vc.PasswordFunc {
+	return func(salt []byte) ([]byte, error) {
+		pw, err := fn(salt)
+		if err == nil {
+			clear(*got)
+			*got = append([]byte(nil), pw...)
+		}
+		return pw, err
+	}
+}
+
+func constant(pw []byte) vc.PasswordFunc {
+	return func([]byte) ([]byte, error) { return append([]byte(nil), pw...), nil }
+}
+
+// ---- create ----
+
+func cmdCreate(args []string) error {
+	fs := flag.NewFlagSet("create", flag.ExitOnError)
+	var k keyFlags
+	k.register(fs)
+	size := fs.String("size", "", "volume file size, e.g. 500M, 20G (required)")
+	cipherName := fs.String("cipher", "aes", "cipher: aes (hardware-accelerated) or twofish")
+	fsType := fs.String("fs", "apfs", "filesystem: apfs, hfs, exfat (exfat is readable by VeraCrypt on Windows/Linux too)")
+	label := fs.String("label", "YKVERA", "filesystem label")
+	quick := fs.Bool("quick", false, "skip filling the volume with encrypted zeros (faster, reveals used space)")
+	noFormat := fs.Bool("no-format", false, "create the encrypted container only, no filesystem")
+	pos := parseInterspersed(fs, args)
+	if len(pos) != 1 || *size == "" {
+		fs.Usage()
+		return errors.New("need -size and exactly one FILE")
+	}
+	n, err := parseSize(*size)
+	if err != nil {
+		return err
+	}
+	ciph, err := vc.ParseCipher(*cipherName)
+	if err != nil {
+		return err
+	}
+	path := pos[0]
+
+	fn, done, err := k.passwordFunc(true)
+	if err != nil {
+		return err
+	}
+	defer done()
+	var pw []byte
+	defer func() { clear(pw) }()
+
+	lastPct := -1
+	err = vc.Create(path, vc.CreateOptions{
+		Size: n, PIM: k.pim, Quick: *quick, Cipher: ciph,
+		Progress: func(d, t int64) {
+			if pct := int(d * 100 / t); pct != lastPct {
+				lastPct = pct
+				fmt.Fprintf(os.Stderr, "\rWriting encrypted volume: %3d%%", pct)
+			}
+		},
+	}, capture(fn, &pw))
+	if lastPct >= 0 {
+		fmt.Fprintln(os.Stderr)
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "Created %s (%s-XTS, SHA-512)\n", path, ciph)
+	if *noFormat {
+		return nil
+	}
+
+	vol, err := vc.Open(path, k.pim, false, constant(pw))
+	if err != nil {
+		return fmt.Errorf("reopen new volume: %w", err)
+	}
+	s, err := mount.Start(vol, mount.AttachOptions{NoMount: true})
+	if err != nil {
+		vol.Close()
+		return fmt.Errorf("attach for formatting: %w (the encrypted container %s exists but has no filesystem)", err, path)
+	}
+	ferr := s.Format(*fsType, *label)
+	if cerr := s.Close(false); cerr != nil && ferr == nil {
+		ferr = cerr
+	}
+	if ferr != nil {
+		return ferr
+	}
+	fmt.Fprintf(os.Stderr, "Formatted as %s. Mount with: ykvera mount %s\n", *fsType, path)
+	return nil
+}
+
+// ---- mount ----
+
+func cmdMount(args []string) error {
+	fs := flag.NewFlagSet("mount", flag.ExitOnError)
+	var k keyFlags
+	k.register(fs)
+	ro := fs.Bool("ro", false, "mount read-only")
+	mp := fs.String("mountpoint", "", "mount point (default /Volumes/<label>)")
+	fg := fs.Bool("f", false, "stay in the foreground (Ctrl-C unmounts)")
+	pos := parseInterspersed(fs, args)
+	if len(pos) != 1 {
+		fs.Usage()
+		return errors.New("need exactly one FILE")
+	}
+	abs, err := filepath.Abs(pos[0])
+	if err != nil {
+		return err
+	}
+	if st, err := mount.Load(abs); err == nil && st.Alive() {
+		return fmt.Errorf("%s is already mounted (%s)", abs, strings.Join(st.MountPoints, ", "))
+	}
+
+	fn, done, err := k.passwordFunc(false)
+	if err != nil {
+		return err
+	}
+	defer done()
+	var pw []byte
+	defer func() { clear(pw) }()
+
+	vol, err := vc.Open(abs, k.pim, *ro, capture(fn, &pw))
+	if err != nil {
+		return err
+	}
+	if vol.UsedBackup {
+		fmt.Fprintln(os.Stderr, "warning: primary header is damaged; opened with the backup header")
+	}
+
+	if *fg {
+		return serve(vol, abs, *mp, func(st *mount.State, err error) {
+			if err == nil {
+				printMounted(st)
+				fmt.Fprintln(os.Stderr, "Press Ctrl-C to unmount.")
+			}
+		})
+	}
+	vol.Close() // the background server reopens it with the same password
+	return spawnServer(abs, pw, k.pim, *ro, *mp)
+}
+
+func printMounted(st *mount.State) {
+	if len(st.MountPoints) == 0 {
+		fmt.Printf("Attached as %s (no mountable filesystem)\n", st.Dev)
+		return
+	}
+	for _, m := range st.MountPoints {
+		fmt.Printf("Mounted %s at %s (%s)\n", filepath.Base(st.Volume), m, st.Dev)
+	}
+}
+
+// spawnServer starts a detached `ykvera __serve` that owns the FUSE mount.
+// The password goes over a pipe (fd 3); the child reports readiness on fd 4.
+func spawnServer(abs string, pw []byte, pim int, ro bool, mp string) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	pwR, pwW, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	stR, stW, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	logPath := filepath.Join(os.TempDir(), fmt.Sprintf("ykvera-%d.log", os.Getuid()))
+	logf, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	defer logf.Close()
+
+	args := []string{"__serve", "-pim", strconv.Itoa(pim)}
+	if ro {
+		args = append(args, "-ro")
+	}
+	if mp != "" {
+		args = append(args, "-mountpoint", mp)
+	}
+	args = append(args, abs)
+	cmd := exec.Command(exe, args...)
+	cmd.ExtraFiles = []*os.File{pwR, stW}
+	cmd.Stdout, cmd.Stderr = logf, logf
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	pwR.Close()
+	stW.Close()
+	_, werr := pwW.Write(pw)
+	pwW.Close()
+	if werr != nil {
+		return werr
+	}
+
+	line, _ := bufio.NewReader(stR).ReadString('\n')
+	stR.Close()
+	line = strings.TrimSpace(line)
+	if rest, ok := strings.CutPrefix(line, "ok "); ok {
+		cmd.Process.Release()
+		var st mount.State
+		if err := json.Unmarshal([]byte(rest), &st); err != nil {
+			return err
+		}
+		printMounted(&st)
+		return nil
+	}
+	cmd.Wait()
+	if msg, ok := strings.CutPrefix(line, "error "); ok {
+		return errors.New(msg)
+	}
+	return fmt.Errorf("mount server exited without reporting; see %s", logPath)
+}
+
+// cmdServe is the background half of `mount`.
+func cmdServe(args []string) error {
+	fs := flag.NewFlagSet("__serve", flag.ExitOnError)
+	pim := fs.Int("pim", 0, "")
+	ro := fs.Bool("ro", false, "")
+	mp := fs.String("mountpoint", "", "")
+	pos := parseInterspersed(fs, args)
+	status := os.NewFile(4, "status")
+	report := func(st *mount.State, err error) {
+		if status == nil {
+			return
+		}
+		if err != nil {
+			fmt.Fprintf(status, "error %s\n", strings.ReplaceAll(err.Error(), "\n", " "))
+		} else {
+			b, _ := json.Marshal(st)
+			fmt.Fprintf(status, "ok %s\n", b)
+		}
+		status.Close()
+		status = nil
+	}
+	if len(pos) != 1 {
+		err := errors.New("__serve: need FILE")
+		report(nil, err)
+		return err
+	}
+	pw, err := io.ReadAll(os.NewFile(3, "password"))
+	if err != nil {
+		report(nil, err)
+		return err
+	}
+	vol, err := vc.Open(pos[0], *pim, *ro, constant(pw))
+	clear(pw)
+	if err != nil {
+		report(nil, err)
+		return err
+	}
+	return serve(vol, pos[0], *mp, report)
+}
+
+// serve attaches vol, records state, and blocks until a signal or until the
+// disk is ejected elsewhere (Finder, diskutil), then tears down cleanly.
+func serve(vol *vc.Volume, abs, mp string, ready func(*mount.State, error)) error {
+	s, err := mount.Start(vol, mount.AttachOptions{MountPoint: mp})
+	if err != nil {
+		vol.Close()
+		ready(nil, err)
+		return err
+	}
+	st := &mount.State{
+		Volume: abs, PID: os.Getpid(), Dev: s.Dev,
+		MountPoints: s.MountPoints(), FuseDir: s.FuseDir(), ReadOnly: vol.ReadOnly(),
+	}
+	if err := st.Save(); err != nil {
+		fmt.Fprintln(os.Stderr, "warning: could not save mount state:", err)
+	}
+	defer st.Remove()
+	ready(st, nil)
+
+	tick := time.NewTicker(2 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case sig := <-s.Signals():
+			fmt.Fprintf(os.Stderr, "%s: %v, unmounting\n", abs, sig)
+		case <-tick.C:
+			if s.Attached() {
+				continue
+			}
+			fmt.Fprintf(os.Stderr, "%s: disk was ejected, shutting down\n", abs)
+		}
+		if err := s.Close(false); err != nil {
+			if s.Attached() {
+				// Busy: keep serving rather than yanking the disk from under the user.
+				fmt.Fprintln(os.Stderr, "unmount failed, volume stays mounted:", err)
+				continue
+			}
+			return err
+		}
+		return nil
+	}
+}
+
+// ---- unmount / list / password ----
+
+func cmdUnmount(args []string) error {
+	fs := flag.NewFlagSet("unmount", flag.ExitOnError)
+	force := fs.Bool("force", false, "force detach even if files are open")
+	pos := parseInterspersed(fs, args)
+	if len(pos) != 1 {
+		fs.Usage()
+		return errors.New("need exactly one FILE, mount point or device")
+	}
+	st, err := mount.Find(pos[0])
+	if err != nil {
+		return err
+	}
+	// Detach here so a "resource busy" error reaches the user directly.
+	if _, err := os.Stat(st.Dev); err == nil {
+		if err := mount.Detach(st.Dev, *force); err != nil {
+			return err
+		}
+	}
+	if err := syscall.Kill(st.PID, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
+		return err
+	}
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); {
+		if !st.Alive() {
+			fmt.Printf("Unmounted %s\n", st.Volume)
+			return nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return fmt.Errorf("server (pid %d) did not exit; the disk is detached", st.PID)
+}
+
+func cmdList() error {
+	all, err := mount.List()
+	if err != nil {
+		return err
+	}
+	if len(all) == 0 {
+		fmt.Println("No ykvera volumes mounted.")
+		return nil
+	}
+	for _, st := range all {
+		ro := ""
+		if st.ReadOnly {
+			ro = " (read-only)"
+		}
+		fmt.Printf("%s\t%s\t%s%s\n", st.Volume, st.Dev, strings.Join(st.MountPoints, ","), ro)
+	}
+	return nil
+}
+
+func cmdPassword(args []string) error {
+	fs := flag.NewFlagSet("password", flag.ExitOnError)
+	var k keyFlags
+	k.register(fs)
+	pos := parseInterspersed(fs, args)
+	if len(pos) != 1 {
+		fs.Usage()
+		return errors.New("need exactly one FILE")
+	}
+	fn, done, err := k.passwordFunc(false)
+	if err != nil {
+		return err
+	}
+	defer done()
+	var pw []byte
+	defer func() { clear(pw) }()
+	vol, err := vc.Open(pos[0], k.pim, true, capture(fn, &pw)) // verifies it actually opens
+	if err != nil {
+		return err
+	}
+	vol.Close()
+	fmt.Fprintln(os.Stderr, "VeraCrypt password for this volume (anyone with it can open the volume):")
+	fmt.Println(string(pw))
+	return nil
+}
+
+// ---- helpers ----
+
+// parseInterspersed lets flags appear before or after positional arguments.
+func parseInterspersed(fs *flag.FlagSet, args []string) []string {
+	var pos []string
+	for {
+		fs.Parse(args)
+		args = fs.Args()
+		if len(args) == 0 {
+			return pos
+		}
+		pos = append(pos, args[0])
+		args = args[1:]
+	}
+}
+
+func parseSize(s string) (int64, error) {
+	mult := int64(1)
+	u := strings.ToUpper(strings.TrimSpace(s))
+	u = strings.TrimSuffix(u, "B")
+	switch {
+	case strings.HasSuffix(u, "K"):
+		mult, u = 1<<10, strings.TrimSuffix(u, "K")
+	case strings.HasSuffix(u, "M"):
+		mult, u = 1<<20, strings.TrimSuffix(u, "M")
+	case strings.HasSuffix(u, "G"):
+		mult, u = 1<<30, strings.TrimSuffix(u, "G")
+	case strings.HasSuffix(u, "T"):
+		mult, u = 1<<40, strings.TrimSuffix(u, "T")
+	}
+	n, err := strconv.ParseInt(u, 10, 64)
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("bad size %q", s)
+	}
+	return n * mult, nil
+}
