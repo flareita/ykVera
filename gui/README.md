@@ -42,7 +42,7 @@ trust it for code signing, and build with:
 python3 scripts/build-app.py --identity "YkVera Self Signed"
 ```
 
-Then grant the app the permissions it asks for and press **Test slot 2**; touch
+Then grant the app the permissions it asks for and press **Test slot 1**; touch
 the YubiKey when prompted.
 
 ## Permissions
@@ -68,7 +68,7 @@ direction on the same stdin stream.
 Request:
 
 ```json
-{"action":"mount","file":"/Users/me/vault.hc","slot":2,"pim":0,"passphrase":"..."}
+{"action":"mount","file":"/Users/me/vault.hc","slot":1,"pim":0,"passphrase":"..."}
 ```
 
 Actions: `mount`, `unmount`, `list`, `create`, `show-password`,
@@ -77,7 +77,7 @@ Actions: `mount`, `unmount`, `list`, `create`, `show-password`,
 Events:
 
 ```json
-{"event":"hid","slot":2,"challenge":"<base64 64-byte salt>"}
+{"event":"hid","slot":1,"challenge":"<base64 64-byte salt>"}
 {"event":"progress","done":250000000,"total":524288000}
 ```
 

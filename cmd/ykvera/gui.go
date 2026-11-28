@@ -160,8 +160,10 @@ func runGUI(r io.Reader, w io.Writer) error {
 	challengeResponse = func(slot int, challenge []byte, _ func()) ([]byte, error) {
 		return proto.hid(slot, challenge)
 	}
+	// The app uses slot 1; slot 2 is reserved on this YubiKey. The CLI keeps
+	// its own default (2).
 	if req.Slot == 0 {
-		req.Slot = 2
+		req.Slot = 1
 	}
 
 	resp, err := runGUIAction(req, proto, q)

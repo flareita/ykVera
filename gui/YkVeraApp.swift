@@ -20,6 +20,7 @@ final class AppModel: ObservableObject {
     @Published var status = "Ready."
     @Published var hidResponse = ""
     @Published var busy = false
+    @Published var slot = 1
 
     func requestInputMonitoringAtLaunch() {
         if !YubiKeyHID.inputMonitoringGranted() {
@@ -48,13 +49,14 @@ final class AppModel: ObservableObject {
 
     func testYubiKey() {
         guard !busy else { return }
+        let slot = self.slot
         busy = true
         hidResponse = ""
         status = "Waiting for the YubiKey..."
         DispatchQueue.global(qos: .userInitiated).async {
             let hid = YubiKeyHID()
             do {
-                let response = try hid.challengeResponse(slot: 2, challenge: [UInt8](repeating: 0, count: 64)) {
+                let response = try hid.challengeResponse(slot: slot, challenge: [UInt8](repeating: 0, count: 64)) {
                     DispatchQueue.main.async {
                         self.status = "Touch your YubiKey."
                     }
@@ -112,7 +114,15 @@ struct ContentView: View {
 
             GroupBox("YubiKey test") {
                 HStack(spacing: 12) {
-                    Button(model.busy ? "Waiting…" : "Test slot 2") {
+                    Picker("Slot", selection: $model.slot) {
+                        Text("1").tag(1)
+                        Text("2").tag(2)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 96)
+                    .disabled(model.busy)
+
+                    Button(model.busy ? "Waiting…" : "Test slot \(model.slot)") {
                         model.testYubiKey()
                     }
                     .disabled(model.busy)
