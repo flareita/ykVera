@@ -13,6 +13,13 @@ package ccxts
 #include <string.h>
 #include <CommonCrypto/CommonCryptor.h>
 
+// kCCModeXTS is private and no longer declared in recent SDK headers. Its
+// historical value is 8 (11 is kCCModeGCM); SelfTest reports whether the
+// runtime still implements it.
+#ifndef kCCModeXTS
+#define kCCModeXTS 8
+#endif
+
 static int ccxts_new(CCOperation op, const void *key1, const void *key2, CCCryptorRef *ref) {
 	uint8_t iv[16] = {0};
 	return CCCryptorCreateWithMode(op, kCCModeXTS, kCCAlgorithmAES, ccNoPadding,
