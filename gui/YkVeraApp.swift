@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 enum BuildInfo {
-    static let version = "0.3.8-slot1"
+    static let version = "0.3.9-slot1"
 }
 
 enum Brand {
@@ -43,9 +43,8 @@ struct ContentView: View {
             footer
         }
         .padding(20)
-        .padding(.bottom, 10)
+        .padding(.bottom, 6)
         .frame(width: 700, alignment: .topLeading)
-        .frame(minHeight: showLog ? 720 : 520, alignment: .topLeading)
         .background(Color(nsColor: .windowBackgroundColor))
         .font(.system(size: 15))
         .onAppear { model.onAppear() }
@@ -224,7 +223,7 @@ struct ContentView: View {
                     }
                     .padding(.bottom, 4)
                 }
-                .frame(minHeight: 100, maxHeight: 160)
+                .frame(minHeight: 70, maxHeight: 160)
             }
         }
         .card()
@@ -241,7 +240,7 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(8)
             }
-            .frame(height: 178)
+            .frame(height: logHeight)
             .background(Color(nsColor: .textBackgroundColor))
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         } label: {
@@ -260,6 +259,11 @@ struct ContentView: View {
     private var logLineCount: String {
         let count = model.logText.split(separator: "\n").count
         return count == 0 ? "" : "\(count) lines"
+    }
+
+    private var logHeight: CGFloat {
+        let lines = model.logText.split(separator: "\n").count
+        return min(178, max(48, CGFloat(lines) * 18 + 20))
     }
 
     private var footer: some View {
