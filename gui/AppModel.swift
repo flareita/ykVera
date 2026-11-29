@@ -89,7 +89,7 @@ final class AppModel: ObservableObject {
     @Published var password = ""
 
     private var runner: HelperRunner?
-    private var refreshTimer: Timer?
+    private var refreshTask: Task<Void, Never>?
     private var activeObserver: NSObjectProtocol?
     private let logURL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Logs/ykVera.log")
@@ -122,16 +122,18 @@ final class AppModel: ObservableObject {
     }
 
     deinit {
-        refreshTimer?.invalidate()
+        refreshTask?.cancel()
         if let activeObserver {
             NotificationCenter.default.removeObserver(activeObserver)
         }
     }
 
     private func startAutoRefresh() {
-        refreshTimer?.invalidate()
-        refreshTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
-            Task { @MainActor in
+        refreshTask?.cancel()
+        refreshTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                if Task.isCancelled { return }
                 self?.refreshQuietly()
             }
         }

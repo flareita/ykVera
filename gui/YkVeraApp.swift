@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 enum BuildInfo {
-    static let version = "0.4.4-slot1"
+    static let version = "0.4.5-slot1"
 }
 
 enum Brand {
@@ -32,6 +32,7 @@ struct YkVeraApp: App {
 
 struct ContentView: View {
     @ObservedObject var model: AppModel
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showLog = true
 
     var body: some View {
@@ -52,6 +53,11 @@ struct ContentView: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .font(.system(size: 15))
         .onAppear { model.onAppear() }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active {
+                model.refreshQuietly()
+            }
+        }
         .sheet(isPresented: $model.showMount) {
             MountView(model: model)
         }
