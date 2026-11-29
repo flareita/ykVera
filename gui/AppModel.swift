@@ -18,6 +18,28 @@ enum ChangeMode: String, CaseIterable, Identifiable {
     }
 }
 
+final class HIDTestRunner {
+    func run(
+        slot: Int,
+        onTouch: @escaping () -> Void,
+        completion: @escaping (Result<[UInt8], Error>) -> Void
+    ) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let hid = YubiKeyHID()
+            do {
+                let response = try hid.challengeResponse(
+                    slot: slot,
+                    challenge: [UInt8](repeating: 0, count: 64),
+                    onTouch: onTouch
+                )
+                completion(.success(response))
+            } catch {
+                completion(.failure(error))
+            }
+        }
+    }
+}
+
 @MainActor
 final class AppModel: ObservableObject {
     // Main form
@@ -196,30 +218,32 @@ final class AppModel: ObservableObject {
         busy = true
         status = "Waiting for the YubiKey..."
         logToFile("HID test slot \(testSlot) start")
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let hid = YubiKeyHID()
-            do {
-                let response = try hid.challengeResponse(slot: testSlot, challenge: [UInt8](repeating: 0, count: 64)) {
-                    DispatchQueue.main.async {
-                        self?.status = "Touch your YubiKey."
-                        self?.logToFile("HID test waiting for touch")
+
+        HIDTestRunner().run(
+            slot: testSlot,
+            onTouch: { [weak self] in
+                DispatchQueue.main.async {
+                    self?.status = "Touch your YubiKey."
+                    self?.logToFile("HID test waiting for touch")
+                }
+            },
+            completion: { [weak self] result in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.busy = false
+                    switch result {
+                    case .success(let response):
+                        let hex = response.map { String(format: "%02x", $0) }.joined()
+                        self.status = "YubiKey okay (slot 1)."
+                        self.logToFile("HID test ok slot 1")
+                        self.appendLog("YubiKey test: \(hex)")
+                    case .failure(let error):
+                        self.inputMonitoring = YubiKeyHID.inputMonitoringGranted()
+                        self.fail(error.localizedDescription)
                     }
                 }
-                let hex = response.map { String(format: "%02x", $0) }.joined()
-                DispatchQueue.main.async {
-                    self?.busy = false
-                    self?.status = "YubiKey okay (slot 1)."
-                    self?.logToFile("HID test ok slot 1")
-                    self?.appendLog("YubiKey test: \(hex)")
-                }
-            } catch {
-                DispatchQueue.main.async {
-                    self?.busy = false
-                    self?.inputMonitoring = YubiKeyHID.inputMonitoringGranted()
-                    self?.fail(error.localizedDescription)
-                }
             }
-        }
+        )
     }
 
     // MARK: File pickers
