@@ -41,23 +41,6 @@ def run(cmd: list[str], env: dict[str, str] | None = None) -> None:
     subprocess.run(cmd, cwd=ROOT, env=env, check=True)
 
 
-def unlock_signing_keychain() -> None:
-    # Only reached when the identity is not visible, which usually means the
-    # keychain is locked: security asks for its password in the terminal. Do not
-    # use -u: that tries the login password, and this keychain has its own.
-    if SIGNING_KEYCHAIN.exists():
-        subprocess.run(["security", "unlock-keychain", str(SIGNING_KEYCHAIN)], check=False)
-
-
-def has_identity(name: str) -> bool:
-    result = subprocess.run(
-        ["security", "find-identity", "-v", "-p", "codesigning"],
-        capture_output=True,
-        text=True,
-    )
-    return name in result.stdout
-
-
 def run_quiet(cmd: list[str]) -> None:
     result = subprocess.run(cmd, cwd=ROOT, text=True, capture_output=True)
     if result.returncode != 0:
@@ -81,20 +64,7 @@ def main() -> int:
 
     identity = args.identity or os.environ.get("YKVERA_SIGN_IDENTITY")
     if not args.no_sign and not identity:
-        if not SIGNING_KEYCHAIN.exists():
-            identity = "-"
-        else:
-            if not has_identity(DEFAULT_IDENTITY):
-                unlock_signing_keychain()
-            if not has_identity(DEFAULT_IDENTITY):
-                print(
-                    f'error: the signing keychain exists, but the identity "{DEFAULT_IDENTITY}" is missing or not trusted.\n'
-                    "       Check it in Keychain Access, or pass --identity - to sign ad-hoc\n"
-                    "       (this resets the macOS permissions for ykVera).",
-                    file=sys.stderr,
-                )
-                return 1
-            identity = DEFAULT_IDENTITY
+        identity = DEFAULT_IDENTITY if SIGNING_KEYCHAIN.exists() else "-"
     if not args.no_sign and identity == "-":
         print(
             "warning: signing ad-hoc: macOS asks for Input Monitoring and Network Volumes again after every rebuild.\n"
@@ -201,11 +171,29 @@ def main() -> int:
 
     if not args.no_sign:
         if identity != "-":
-            print("If macOS asks whether codesign may use the key, choose Always Allow (not Allow).")
+            print(
+                "If macOS asks for the keychain password, enter it. "
+                "If it asks whether codesign may use the key, choose Always Allow (not Allow)."
+            )
         # Sign the helper and the app in one codesign process: it asks for the
         # key once, and the app seal is computed after the helper is final.
-        run(["codesign", "--force", "--sign", identity, str(MACOS / "ykvera-helper"), str(APP)])
-        run(["codesign", "--verify", "--deep", "--strict", str(APP)])
+        # Avoid extra security/find-identity calls: each one can prompt for the
+        # keychain password before codesign gets a chance to ask only once.
+        try:
+            run(["codesign", "--force", "--sign", identity, str(MACOS / "ykvera-helper"), str(APP)])
+            run(["codesign", "--verify", "--deep", "--strict", str(APP)])
+        except subprocess.CalledProcessError:
+            print(
+                f'error: signing failed with identity "{identity}".\n'
+                f"       Check that it is in {SIGNING_KEYCHAIN} and trusted for code signing.",
+                file=sys.stderr,
+            )
+            if identity != "-":
+                print(
+                    "       Or pass --identity - to sign ad-hoc; this resets the macOS permissions for ykVera.",
+                    file=sys.stderr,
+                )
+            return 1
 
     print(f"Built {APP}")
     print(f"Run: open {APP}")

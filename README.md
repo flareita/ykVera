@@ -133,6 +133,7 @@ bash scripts/make-signing-cert.sh
 - The script does nothing if that keychain already exists. A new certificate changes the designated requirement, and macOS forgets the permissions.
 - When the keychain exists, `build-app.py` uses the identity and stops if it is missing. `--identity -` signs ad-hoc on purpose.
 - The first build asks macOS whether `codesign` may use the key. Choose **Always Allow**, not **Allow**. The helper and the app are signed in one `codesign` call, so the key is requested once; the two "replacing existing signature" lines are normal.
+- The build lets `codesign` ask directly: it does not query the keychain first. If the keychain is locked, enter its password once, then choose **Always Allow** for the key. That is two prompts, or one if the keychain is already unlocked.
 - If `codesign` asks on every build, the **Always Allow** grant did not stick. Open Keychain Access → `ykvera-signing` → Keys → the ykVera key → Get Info → Access Control and add `/usr/bin/codesign`, or repeat the first build and choose **Always Allow**.
 - The keychain locks when the Mac sleeps and after six hours. The next build then asks for its password.
 
