@@ -51,6 +51,7 @@ final class AppModel: ObservableObject {
 
     // Status
     @Published var status = "Ready."
+    @Published var errorMessage: String?
     @Published var logText = ""
     @Published var busy = false
     @Published var progress: Double?
@@ -260,11 +261,13 @@ final class AppModel: ObservableObject {
 
     func openMount() {
         guard requireInputMonitoring() else { return }
+        errorMessage = nil
         showMount = true
     }
 
     func openShowPassword() {
         guard requireInputMonitoring() else { return }
+        errorMessage = nil
         passwordReady = false
         password = ""
         showPassword = true
@@ -272,6 +275,7 @@ final class AppModel: ObservableObject {
 
     func openCreate() {
         guard requireInputMonitoring() else { return }
+        errorMessage = nil
         if createPath.isEmpty || FileManager.default.fileExists(atPath: createPath) {
             let home = FileManager.default.homeDirectoryForCurrentUser
             var candidate = home.appendingPathComponent("vault.hc")
@@ -397,6 +401,7 @@ final class AppModel: ObservableObject {
 
     func openChangePassword() {
         guard requireInputMonitoring() else { return }
+        errorMessage = nil
         changeCurrentPassphrase = passphrase
         changeMode = .keep
         changeNewPassphrase = ""
@@ -483,6 +488,7 @@ final class AppModel: ObservableObject {
         if !quiet {
             busy = true
             progress = nil
+            errorMessage = nil
             if let text = actionStatus(request.action) {
                 status = text
             }
@@ -528,8 +534,11 @@ final class AppModel: ObservableObject {
                                 self.fail(event.error ?? "Operation failed.")
                             }
                         } else {
-                            if !quiet && completion == nil {
-                                self.status = "Done."
+                            if !quiet {
+                                self.errorMessage = nil
+                                if completion == nil {
+                                    self.status = "Done."
+                                }
                             }
                             completion?(event)
                         }
@@ -589,6 +598,7 @@ final class AppModel: ObservableObject {
 
     private func fail(_ message: String) {
         status = message
+        errorMessage = message
         appendLog("error: \(message)")
         logToFile("error: \(message)")
         let lower = message.lowercased()

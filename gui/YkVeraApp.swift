@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 enum BuildInfo {
-    static let version = "0.4.2-slot1"
+    static let version = "0.4.3-slot1"
 }
 
 enum Brand {
@@ -404,6 +404,29 @@ struct ProgressStatus: View {
     }
 }
 
+struct OperationStatus: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        if model.busy {
+            ProgressStatus(model: model)
+        } else if let error = model.errorMessage {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                Text(error)
+                    .font(.system(size: 14))
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+            .background(Color.orange.opacity(0.12))
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+    }
+}
+
 struct MountView: View {
     @ObservedObject var model: AppModel
 
@@ -441,9 +464,7 @@ struct MountView: View {
                     .foregroundStyle(.orange)
             }
 
-            if model.busy {
-                ProgressStatus(model: model)
-            }
+            OperationStatus(model: model)
 
             HStack {
                 Spacer()
@@ -526,9 +547,7 @@ struct CreateVolumeView: View {
                     .foregroundStyle(.orange)
             }
 
-            if model.busy {
-                ProgressStatus(model: model)
-            }
+            OperationStatus(model: model)
 
             HStack {
                 Spacer()
@@ -601,9 +620,7 @@ struct ChangePasswordView: View {
                     .foregroundStyle(.orange)
             }
 
-            if model.busy {
-                ProgressStatus(model: model)
-            }
+            OperationStatus(model: model)
 
             HStack {
                 Spacer()
@@ -673,9 +690,7 @@ struct PasswordView: View {
                 }
                 .formStyle(.grouped)
 
-                if model.busy {
-                    ProgressStatus(model: model)
-                }
+                OperationStatus(model: model)
 
                 HStack {
                     Spacer()
