@@ -66,6 +66,8 @@ final class AppModel: ObservableObject {
     @Published var password = ""
 
     private var runner: HelperRunner?
+    private var refreshTimer: Timer?
+    private var activeObserver: NSObjectProtocol?
     private let logURL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Logs/ykVera.log")
 
@@ -92,7 +94,43 @@ final class AppModel: ObservableObject {
             YubiKeyHID.requestInputMonitoring()
         }
         recheckPermissions()
+        startAutoRefresh()
         refresh()
+    }
+
+    deinit {
+        refreshTimer?.invalidate()
+        if let activeObserver {
+            NotificationCenter.default.removeObserver(activeObserver)
+        }
+    }
+
+    private func startAutoRefresh() {
+        refreshTimer?.invalidate()
+        refreshTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.refreshQuietly()
+            }
+        }
+        if let activeObserver {
+            NotificationCenter.default.removeObserver(activeObserver)
+        }
+        activeObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.refreshQuietly()
+            }
+        }
+    }
+
+    func refreshQuietly() {
+        guard !busy else { return }
+        run(GuiRequest(action: "list", slot: slot, pim: 0), quiet: true) { [weak self] event in
+            self?.volumes = event.volumes ?? []
+        }
     }
 
     func recheckPermissions() {
@@ -249,20 +287,6 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func unmount(_ volume: GuiVolume? = nil) {
-        let target = volume?.volume ?? volumePath
-        guard !target.isEmpty else {
-            fail("Choose a volume first.")
-            return
-        }
-        let request = GuiRequest(action: "unmount", file: target, slot: slot, pim: 0)
-        run(request) { [weak self] _ in
-            guard let self else { return }
-            self.status = "Unmounted."
-            self.refresh()
-        }
-    }
-
     func refresh() {
         guard !busy else { return }
         run(GuiRequest(action: "list", slot: slot, pim: 0)) { [weak self] event in
@@ -412,30 +436,41 @@ final class AppModel: ObservableObject {
 
     // MARK: Helpers
 
-    private func run(_ request: GuiRequest, completion: ((HelperEvent) -> Void)? = nil) {
+    private func run(
+        _ request: GuiRequest,
+        quiet: Bool = false,
+        completion: ((HelperEvent) -> Void)? = nil
+    ) {
         guard !busy else { return }
-        busy = true
-        progress = nil
-        if let text = actionStatus(request.action) {
-            status = text
+        if !quiet {
+            busy = true
+            progress = nil
+            if let text = actionStatus(request.action) {
+                status = text
+            }
+            appendLog("→ \(request.action)")
         }
-        appendLog("→ \(request.action)")
 
         let runner = HelperRunner()
-        self.runner = runner
+        if !quiet {
+            self.runner = runner
+        }
         runner.run(
             request,
             onEvent: { [weak self] event in
+                guard !quiet else { return }
                 DispatchQueue.main.async {
                     self?.handle(event)
                 }
             },
             onLog: { [weak self] line in
+                guard !quiet else { return }
                 DispatchQueue.main.async {
                     self?.appendLog(line)
                 }
             },
             onHIDStatus: { [weak self] text in
+                guard !quiet else { return }
                 DispatchQueue.main.async {
                     self?.status = text
                 }
@@ -443,21 +478,27 @@ final class AppModel: ObservableObject {
             completion: { [weak self] result in
                 DispatchQueue.main.async {
                     guard let self else { return }
-                    self.busy = false
-                    self.progress = nil
-                    self.runner = nil
+                    if !quiet {
+                        self.busy = false
+                        self.progress = nil
+                        self.runner = nil
+                    }
                     switch result {
                     case .success(let event):
                         if event.ok == false {
-                            self.fail(event.error ?? "Operation failed.")
+                            if !quiet {
+                                self.fail(event.error ?? "Operation failed.")
+                            }
                         } else {
-                            if completion == nil {
+                            if !quiet && completion == nil {
                                 self.status = "Done."
                             }
                             completion?(event)
                         }
                     case .failure(let error):
-                        self.fail(error.localizedDescription)
+                        if !quiet {
+                            self.fail(error.localizedDescription)
+                        }
                     }
                 }
             }

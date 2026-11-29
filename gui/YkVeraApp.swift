@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 enum BuildInfo {
-    static let version = "0.3.9-slot1"
+    static let version = "0.4.0-slot1"
 }
 
 enum Brand {
@@ -188,7 +188,7 @@ struct ContentView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(model.volumes) { volume in
-                            VStack(alignment: .leading, spacing: 6) {
+                            VStack(alignment: .leading, spacing: 2) {
                                 Button {
                                     model.volumePath = volume.volume
                                 } label: {
@@ -199,31 +199,27 @@ struct ContentView: View {
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                                 .buttonStyle(.plain)
-
-                                HStack(spacing: 8) {
-                                    if let points = volume.mountPoints, !points.isEmpty {
-                                        Text(points.joined(separator: ", "))
-                                            .font(.system(size: 13))
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                            .truncationMode(.middle)
-                                    }
-                                    Spacer(minLength: 8)
-                                    Button("Unmount") { model.unmount(volume) }
-                                        .buttonStyle(.bordered)
-                                        .controlSize(.regular)
-                                        .fixedSize()
-                                        .disabled(model.busy)
+                                if let points = volume.mountPoints, !points.isEmpty {
+                                    Text(points.joined(separator: ", "))
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
                                 }
                             }
                             .padding(.vertical, 4)
-                            .padding(.trailing, 2)
                             Divider()
                         }
                     }
                     .padding(.bottom, 4)
                 }
                 .frame(minHeight: 70, maxHeight: 160)
+            }
+            if !model.volumes.isEmpty {
+                Text("Unmount from Finder or with `ykvera unmount`.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 2)
             }
         }
         .card()
