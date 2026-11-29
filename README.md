@@ -1,32 +1,19 @@
 # ykvera
 
-A command-line tool for macOS that creates and mounts **VeraCrypt volumes unlocked by a
-YubiKey** (HMAC-SHA1 challenge-response) instead of a typed password.
+ykvera creates and mounts VeraCrypt volumes that are unlocked with a YubiKey (HMAC-SHA1 challenge-response) instead of a typed password.
 
-The volumes are ordinary VeraCrypt volumes, so stock VeraCrypt can always open them
-(see [Recovery](#recovery)).
+The volumes are ordinary VeraCrypt volumes. To open one without ykvera, use stock VeraCrypt with the password that `show-password` prints (see [Recovery](#recovery)). ykvera runs on macOS. For daily use, the companion app `ykVera.app` is the easiest way in (see [The macOS app](#the-macos-app)).
 
 ## Scope
 
 | Supported | Not supported |
 |---|---|
-| File-hosted volumes; adopting existing VeraCrypt volumes (AES/Serpent/Twofish + SHA-512) | Partitions and devices, system encryption, in-place encryption of existing plaintext data |
-| AES-256-XTS, Serpent-256-XTS or Twofish-256-XTS, with PBKDF2-HMAC-SHA512 | Camellia, Kuznyechik, cascades, other hashes, Argon2 |
+| File-hosted volumes, including adopting existing VeraCrypt volumes | Partitions and devices, system encryption, encrypting existing plaintext in place |
+| AES, Serpent or Twofish in XTS mode, PBKDF2-HMAC-SHA512 | Other ciphers and cascades, other hashes, Argon2 |
 | Normal volumes with an optional PIM | Hidden volumes, keyfiles, TrueCrypt mode |
-| macOS | Linux, for now |
+| macOS | Linux (not implemented yet) |
 
-### Existing data
-
-ykvera does **not** encrypt an existing plaintext file, partition, or disk in
-place: create a volume and copy the data into it.
-
-It can, however, take over an existing VeraCrypt volume within the supported
-cipher/KDF subset without touching the data: `ykvera change-password -old-password-stdin`
-re-encrypts only the two headers with a new salt and the YubiKey-derived
-password (see [Adopting an existing volume](#adopting-an-existing-volume)).
-
-`ykvera mount` itself never prompts for a typed password; after adoption the
-volume is unlocked by the YubiKey like any other ykvera volume.
+ykvera does not encrypt existing files in place: create a volume and copy the data into it. It can also adopt an existing VeraCrypt volume; only its headers are re-encrypted (see [Adopting an existing volume](#adopting-an-existing-volume)).
 
 ## How it works
 
@@ -34,287 +21,259 @@ volume is unlocked by the YubiKey like any other ykvera volume.
 salt (first 64 bytes of the volume, unencrypted)
    │  YubiKey HMAC-SHA1, slot 1
    ▼
-20-byte response ──hex──► "3f9a…c1" (+ optional passphrase) = VeraCrypt password
+20-byte response ──hex──► 40 characters (+ optional passphrase) = VeraCrypt password
    │  PBKDF2-SHA512 (500k iterations, or by PIM)
    ▼
 header key ──► decrypt header ──► master key ──► AES-XTS sectors
                                                    │
-FUSE (FUSE-T or macFUSE): private dir/volume.img ◄─┘  (decrypted, raw)
+FUSE-T (bundled, static): private dir/volume.img ◄─┘  (decrypted, raw)
    │  hdiutil attach -imagekey diskimage-class=CRawDiskImage
    ▼
 /dev/diskN ──► /Volumes/<label>
 ```
 
-- **The challenge is the volume's own salt.** Every volume gets a different password, and
-  you don't have to keep any extra file next to it. `create` writes the backup header
-  with the same salt, so the same YubiKey response also opens the backup header.
-- **Mounting works the way VeraCrypt does it on macOS:** a FUSE filesystem serves the
-  decrypted image and `hdiutil` attaches it as a raw disk. ykvera waits for the image
-  to appear before attaching it: FUSE-T's mount is asynchronous, and attaching too
-  early makes `hdiutil` fail with "file or directory does not exist".
-- `mount` returns once the volume is mounted. A detached `ykvera __serve` process keeps
-  serving FUSE until you run `ykvera unmount` or eject the disk in Finder.
-- `unmount` runs `hdiutil detach` first and stops FUSE afterwards. If the volume is busy,
-  you get the error and the volume stays mounted; it is never pulled out from under
-  open files.
+- The challenge is the volume's own salt, so each volume has its own password and no extra file is needed. `create` writes the backup header with the same salt, so the same YubiKey response opens either header.
+- `mount` returns once the volume is mounted. A detached `ykvera __serve` process keeps serving the decrypted image until you run `ykvera unmount` or eject the disk.
+- `unmount` detaches the disk first. If the volume is busy, it stays mounted and you get an error.
 
 ## Requirements
 
-- macOS with Xcode Command Line Tools (`xcode-select --install`). cgo needs clang.
-- Go 1.27.1 or newer.
-- **FUSE-T** (https://www.fuse-t.org) or **macFUSE**. FUSE-T needs no kernel
-  extension. cgofuse loads macFUSE if both are installed. FUSE-T defaults to its NFS
-  backend; macOS may ask for access to network volumes the first time, allow it. Use
-  `YKVERA_FUSE_OPTS="-o backend=smb"` to select FUSE-T's SMB backend instead (it needs
-  Local Network permission).
-- A YubiKey with the OTP application enabled and a slot set up for HMAC-SHA1.
+To run ykvera, the CLI or the app:
 
-hidapi is bundled through `github.com/sstallion/go-hid`, so there is nothing to install
-from Homebrew.
+- macOS.
+- **FUSE-T** is bundled with ykvera: it is linked statically and its mount program is installed under `~/.fuse-t` on first use, so there is nothing to install separately and no macFUSE kernel extension. `show-password`, `change-password`, `list`, `bench` and `create -no-format` work without mounting. FUSE-T's default NFS backend may ask for access to network volumes; `YKVERA_FUSE_OPTS="-o backend=smb"` selects the SMB backend instead.
+- A YubiKey with the OTP application enabled and an HMAC-SHA1 secret in slot 1 or 2.
+
+To build from source you also need:
+
+- Xcode Command Line Tools (`xcode-select --install`). cgo needs clang.
+- Go 1.27.1 or newer.
+- The FUSE-T 1.2.9 files in `third_party/fuse-t` (static library, headers and `go-nfsv4`). They are not tracked by git; see [Bundled FUSE-T](#bundled-fuse-t).
+
+hidapi is bundled through `github.com/sstallion/go-hid`, so there is nothing to install from Homebrew.
 
 ### Permissions on macOS
 
-macOS grants these permissions **per user account** (and per terminal app), so an
-account where ykvera works does not authorize another account:
+macOS grants these per user account and separately to each app:
 
-- **Input Monitoring**: needed to talk to the YubiKey over HID. System Settings →
-  Privacy & Security → Input Monitoring → enable your terminal.
-- **Network Volumes**: needed by FUSE-T, which exposes the decrypted image as an NFS
-  volume. System Settings → Privacy & Security → Files and Folders → your terminal →
-  enable "Network Volumes". Without it, `hdiutil` fails with "operation not permitted"
-  or "file or directory does not exist".
-- **Local Network**: only if you switch FUSE-T to its SMB backend with
-  `YKVERA_FUSE_OPTS="-o backend=smb"`.
+- **Input Monitoring**: needed to talk to the YubiKey over HID. Grant it to `ykVera.app`. If you grant it to a terminal instead, programs started from that terminal inherit it, including the ability to read the keyboard.
+- **Files and Folders → Network Volumes**: needed by FUSE-T's NFS backend. Without it, `hdiutil` fails with "operation not permitted".
+- **Local Network**: only with the SMB backend.
 
-Restart the terminal after changing these permissions. When macOS denies access, ykvera
-prints these steps alongside the underlying error.
+Restart the app or the terminal after changing these.
 
-## Build
+## Build from source
 
 ```sh
+go generate ./internal/mount   # stage third_party/fuse-t/bin/go-nfsv4
 go build -ldflags="-s -w" -o ykvera ./cmd/ykvera
 go test ./...
 ```
 
-`-s -w` strips the symbol table and DWARF debug info from the release binary.
-
-Or let the Python helper check the toolchain, download modules, build, vet and test:
+Or let the build script check the toolchain, download modules, build, vet and test:
 
 ```sh
-python3 scripts/build.py
-python3 scripts/build.py --bench    # also run the benchmark
-python3 scripts/build.py --help
+python3 scripts/build.py              # --bench also runs the benchmark, --help lists the options
 ```
 
-## macOS app
+## The macOS app
 
-A superminimal SwiftUI frontend lives in `gui/`. It bundles the Go helper, owns
-the YubiKey HID interface (so macOS grants Input Monitoring to the app, not the
-terminal) and speaks the hidden `ykvera __gui` JSON protocol. The main window is
-a dashboard; Create, Mount, Show password and Change password open sheets with
-progress and close on success. Slot 1 is the default. Build it with:
+`ykVera.app` owns the YubiKey HID interface, so Input Monitoring is granted to the app rather than to a terminal. Everything else is done by the bundled Go helper, `ykvera-helper`. FUSE-T is bundled with the helper (see [Requirements](#requirements)).
 
 ```sh
-python3 scripts/build-app.py
+python3 scripts/build-app.py          # builds dist/ykVera.app
 open dist/ykVera.app
 ```
 
-See `gui/README.md` for permissions, the self-signed certificate setup, the JSON
-protocol and the HID harness. Run `scripts/make-signing-cert.sh` once so rebuilds
-keep the same signing identity and macOS does not ask for permissions again.
+Without a maintainer keychain, the build signs the app ad-hoc. That needs no keychain and no password, but:
+
+- The first time you use the app, macOS asks for Input Monitoring, and for Network Volumes when you create or mount a volume. Grant both in System Settings → Privacy & Security, then restart the app.
+- Every rebuild changes the signature, so macOS asks for both permissions again.
+
+See [gui/README.md](gui/README.md) for the interface and the protocol. Maintainers who want the permissions to survive rebuilds read [For maintainers](#for-maintainers).
+
+## For maintainers
+
+### Bundled FUSE-T
+
+ykvera does not load FUSE-T from `/usr/local/lib`. The cgofuse fork in
+`third_party/cgofuse` links `libfuse-t.a` statically, and `internal/mount`
+embeds FUSE-T's `go-nfsv4` mount program and writes it to
+`~/.fuse-t/usr/local/bin/go-nfsv4` before the first mount. The app bundle
+therefore needs no FUSE-T installation and no macFUSE kernel extension.
+
+`third_party/fuse-t` is not tracked by git because `go-nfsv4` is about 20 MB.
+Populate it from the official FUSE-T 1.2.9 installer:
+
+```sh
+bash scripts/vendor-fuse-t.sh
+```
+
+The script uses the Homebrew cache when the cask was installed, otherwise it
+downloads the pinned installer and checks its SHA-256. It copies the static
+library, the `fuse` and `fuse3` headers, `go-nfsv4` and the license into
+`third_party/fuse-t`. The build scripts (`scripts/fuset.py`) stage
+`go-nfsv4` into `internal/mount/bin` for `go:embed` and stop with this
+instruction when the files are missing.
+
+FUSE-T is free for non-commercial use; commercial use or bundling with
+commercial software needs a commercial license from the FUSE-T authors. The
+bundled libfuse is LGPL-2.1. Read `THIRD_PARTY_NOTICES.md` before distributing
+binaries.
+
+### Stable signing identity
+
+A stable identity keeps the macOS permissions across rebuilds. Create it once on your Mac:
+
+```sh
+bash scripts/make-signing-cert.sh
+```
+
+- The script creates a self-signed "ykVera Self Signed" identity in `~/Library/Keychains/ykvera-signing.keychain-db`. You choose the keychain password in a dialog. It is stored nowhere else, so keep it in a password manager.
+- The script does nothing if that keychain already exists. A new certificate changes the designated requirement, and macOS forgets the permissions.
+- When the keychain exists, `build-app.py` uses the identity and stops if it is missing. `--identity -` signs ad-hoc on purpose.
+- The first build asks macOS whether `codesign` may use the key. Choose **Always Allow**.
+- The keychain locks when the Mac sleeps and after six hours. The next build then asks for its password.
+
+To check that the signature is stable, the designated requirement must name the same certificate after every build:
+
+```sh
+codesign -d -r- dist/ykVera.app
+# designated => identifier "it.flare.ykvera" and certificate leaf = H"…"
+```
+
+Never commit or share the keychain, a `.p12` backup of the identity, or the keychain password. Whoever has the key can sign as ykVera and inherit its permissions.
 
 ## YubiKey setup
 
-```sh
-# Generate a random HMAC-SHA1 secret in slot 1. Add --touch to require a tap.
-ykman otp chalresp --generate 1
-```
-
-**Make a backup key.** If the only key is lost, the volume is gone. Program the same
-secret into two keys:
+A volume's password depends on the secret in the key's slot. If the only key is lost, the volumes are lost too, unless you saved their recovery passwords offline. The safer setup puts the same secret on two keys:
 
 ```sh
-SECRET=$(openssl rand -hex 20)
-ykman otp chalresp 1 "$SECRET"        # key 1
-ykman otp chalresp 1 "$SECRET"        # key 2 (swap keys and run again)
-unset SECRET                          # or write it down and store it offline
+SECRET=$(openssl rand -hex 20)          # keep it offline
+ykman otp chalresp --touch 1 "$SECRET"  # key 1
+ykman otp chalresp --touch 1 "$SECRET"  # key 2: swap the keys, then run it again
+unset SECRET
 ```
 
-Use the same tool and the same options on both keys. Fixed-64 and variable-length slot
-modes give different responses for the same challenge.
+- `--touch` requires a tap on every unlock. Use it: without it, any program that can access the key's HID interface can unlock a volume without you touching the key.
+- Use the same options on both keys. The fixed-length and variable-length slot modes give different responses for the same challenge.
+- The secret is an argument to `ykman`, so it is briefly visible to `ps`. Run this on your own Mac.
+- With a single key and a secret that never leaves it, use `ykman otp chalresp --generate --touch 1` instead. Then there is no backup of the secret.
+
+To change the touch setting later, reprogram the slot with the same secret. A different secret makes the existing volumes unopenable.
 
 ## Usage
 
 ```sh
-ykvera create -size 20G -fs exfat -label Vault ~/vault.hc  # touch the key when asked
-ykvera mount ~/vault.hc                                    # → /Volumes/Vault
-ykvera show-password ~/vault.hc                            # print the recovery password
-ykvera change-password ~/vault.hc                          # change passphrase/PIM, rotate the salt
+ykvera create -size 20G -fs exfat -label Vault ~/vault.hc   # touch the key when asked
+ykvera mount ~/vault.hc                                     # → /Volumes/Vault
+ykvera show-password ~/vault.hc                             # print the recovery password
+ykvera change-password ~/vault.hc                           # new passphrase or PIM, new salt
 ykvera list
-ykvera unmount ~/vault.hc                                  # or /Volumes/Vault, or /dev/diskN
+ykvera unmount ~/vault.hc                                   # or /Volumes/Vault, or /dev/diskN
 ```
 
-The short names `passwd` and `password` still work as aliases for
-`change-password` and `show-password`; `display-password` is also accepted.
+Aliases: `passwd` and `change` for `change-password`, `password` and `display-password` for `show-password`, `umount` and `dismount` for `unmount`, `ls` for `list`.
 
 Flags shared by `create`, `mount`, `change-password` and `show-password`:
 
-- `-slot 1|2`
-- `-passphrase[=VALUE]`: append a passphrase to the response. This gives two factors.
-  With no value (or `-passphrase=`), ykvera prompts for it. `-passphrase=VALUE` skips
-  the prompt for non-interactive use, but the value is visible in the process list and
-  shell history, so prefer the prompt when a terminal is available.
-- `-pim N`
+- `-slot 1|2`: YubiKey slot (default 1).
+- `-passphrase[=VALUE]`: add a second factor. With no value you are prompted, and `create` asks twice. A value on the command line works for scripts, but it is then visible in `ps` and in the shell history, so prefer the prompt.
+- `-pim N`: VeraCrypt PIM (default 0).
 
-`create` flags:
+`create`:
 
-- `-cipher aes|serpent|twofish` (default `aes`). AES uses the CPU's AES instructions and is
-  much faster. Serpent and Twofish run in software; pick them only if you specifically want
-  a non-AES cipher or need to open an existing volume. `mount` detects the cipher by itself,
-  as VeraCrypt does. Run `ykvera bench` to compare their speed on your machine.
-- `-fs exfat|hfs|apfs` (default `exfat`). exFAT is also readable by VeraCrypt on
-  Windows/Linux. APFS is kept for experimentation, but a bare APFS container on a raw
-  image does not mount via hdiutil; use exFAT or HFS+ for a mountable volume.
-- `-quick`: skip the encrypted-zero fill.
-- `-no-format`: create the encrypted container only.
+- `-size N`: volume size such as `500M` or `20G` (required).
+- `-cipher aes|serpent|twofish` (default `aes`). AES uses the CPU's AES instructions and is much faster. Serpent and Twofish exist for compatibility.
+- `-fs exfat|hfs|apfs` (default `exfat`). exFAT also works on Windows and Linux. A bare APFS container does not mount through `hdiutil`, so use exFAT or HFS+ for mountable volumes.
+- `-label NAME` (default `YKVERA`).
+- `-quick`: skip filling the volume with encrypted zeros. Faster, but the unused space stays visibly zero.
+- `-no-format`: create only the encrypted container.
 
-`mount` flags:
+`mount`:
 
 - `-ro`: read-only.
-- `-mountpoint DIR`
+- `-mountpoint DIR` (default `/Volumes/<label>`).
 - `-f`: stay in the foreground; Ctrl-C unmounts.
 
-The background server logs to `$TMPDIR/ykvera-<uid>.log`.
+`change-password`:
 
-`change-password` flags:
-
-- `-passphrase`: the current volume has a passphrase; ykvera prompts for it. The new
-  password keeps that passphrase unless you pass one of the next two flags.
+- `-passphrase`: the current passphrase, prompted. It is kept unless you choose otherwise.
 - `-new-passphrase`: set a new passphrase (prompted twice).
-- `-no-new-passphrase`: remove the current passphrase.
+- `-no-new-passphrase`: remove the passphrase.
 - `-new-pim N`: new PIM (default: keep the current one).
-- `-old-password-stdin`: read the current password from stdin instead of the
-  YubiKey. This is how you adopt an existing VeraCrypt volume.
+- `-old-password-stdin`: read the current password from stdin instead of the YubiKey. This is how you adopt an existing volume.
+
+`unmount` takes `-force` to detach even when files are open. The background server logs to `$TMPDIR/ykvera-<uid>.log`.
 
 ## Changing the password
 
-`ykvera change-password ~/vault.hc` changes the password without re-encrypting the data:
-it generates a fresh salt, derives the new password from the YubiKey (plus the
-new passphrase, if any) and rewrites the primary and backup headers. The master
-key and the encrypted data are untouched, so the operation is fast.
+`ykvera change-password` generates a new salt, derives the new password from the YubiKey (plus the passphrase, if any) and rewrites the primary and backup headers. The master key and the data do not change, so it is fast. The volume must be unmounted.
 
-Use it instead of changing the password with stock VeraCrypt. VeraCrypt always
-generates its own random salt when it changes a password, and ykvera's password
-is derived from the salt, so a password change made by stock VeraCrypt would
-make the volume unreadable by ykvera.
+Do not change the password with stock VeraCrypt: it picks its own salt, and the YubiKey password would no longer open the volume.
 
-To move a volume to a different YubiKey (a different HMAC secret):
+To move a volume to another YubiKey with a different secret:
 
-1. Run `ykvera show-password vol.hc` with the old key and copy the printed password.
+1. With the old key connected, run `ykvera show-password vol.hc` and keep the printed password.
 2. Program the new key.
-3. With the new key connected, run
-   `printf '%s\n' "$OLD_PASSWORD" | ykvera change-password -old-password-stdin vol.hc`.
-
-If the current volume uses a passphrase, `change-password -passphrase` keeps it by
-default: the passphrase is asked once and reused for the new password. Pass
-`-new-passphrase` to replace it, or `-no-new-passphrase` to remove it. The volume must
-be unmounted.
+3. With the new key connected, run `printf '%s\n' "$OLD_PASSWORD" | ykvera change-password -old-password-stdin vol.hc`.
 
 ## Adopting an existing volume
 
-`ykvera change-password -old-password-stdin` also adopts a volume created by stock
-VeraCrypt, within the supported cipher/KDF subset (AES/Serpent/Twofish + SHA-512). The
-data is not touched: only the headers are re-encrypted with a new salt and the
-YubiKey-derived password.
+`change-password -old-password-stdin` can also adopt a VeraCrypt volume that uses a supported cipher and KDF. The data is not touched: only the headers are re-encrypted, with a new salt and the YubiKey password.
 
 ```sh
 printf '%s\n' "$CURRENT_PASSWORD" | ykvera change-password -old-password-stdin ~/old.hc
 ```
 
-From then on `ykvera mount ~/old.hc` unlocks it with the YubiKey. If the volume
-uses an unsupported cipher or KDF, adoption fails; extend `internal/vc` or use
-stock VeraCrypt's CLI.
-
-## Benchmark
-
-```sh
-ykvera bench
-```
-
-`bench` measures sector-encryption speed on one core, cipher only, for:
-
-- the ciphers ykvera actually uses: AES-XTS, Serpent-XTS and Twofish-XTS through
-  `go-encryptions/xts` (fused ARM64/AMD64 kernel, portable fallback elsewhere);
-- **AES-XTS through Apple CommonCrypto** (macOS only). It first runs a self-test that
-  checks the output is byte-identical to the VeraCrypt-compatible Go XTS. Run
-  `go test ./internal/ccxts` for the same check.
-
-On an Apple M3, one core, 512-byte sectors: AES-XTS ~8.0 GB/s, Serpent-XTS ~270 MB/s,
-Twofish-XTS ~120 MB/s, Apple CommonCrypto AES-XTS ~3.6 GB/s. Numbers depend on the
-machine; on architectures without the fused XTS kernel, `go-encryptions/xts` falls back
-to the portable per-block path.
+From then on, `ykvera mount ~/old.hc` unlocks it with the YubiKey. If the volume uses an unsupported cipher or KDF, adoption fails and the volume is left unchanged.
 
 ## Recovery
 
-```sh
-ykvera show-password ~/vault.hc     # prints the 40-hex-character password (+ passphrase)
-```
+`ykvera show-password vol.hc` prints the 40-character password, and asks for the passphrase if the volume has one. Type it into stock VeraCrypt, with the PIM if you set one, to open the volume without ykvera. You still need the YubiKey to compute the password, unless you saved the password or the HMAC secret offline.
 
-Type that password (and the PIM, if you set one) into stock VeraCrypt to open the volume
-without ykvera. You still need the YubiKey to compute it, unless you saved the password
-or the HMAC secret offline. If you change the password with stock VeraCrypt, ykvera stops
-working for that volume because VeraCrypt picks its own salt; use `ykvera change-password`
-instead.
+The app's **Copy** button clears the clipboard after 60 seconds, unless something else was copied in the meantime.
 
-## Tested vs. not yet tested
+## Benchmark
 
-Tested on Linux by `go test ./...`:
+`ykvera bench` measures single-core sector encryption for the ciphers ykvera uses. On macOS it also measures AES-XTS through Apple CommonCrypto, after a self-test that checks its output against the portable implementation. CommonCrypto is used only for this benchmark.
 
-- Opening a real VeraCrypt-made SHA-512/AES volume from cryptsetup's test suite,
-  and decrypting a real TrueCrypt-made Twofish-XTS volume (same sector format)
-  (`internal/vc/testdata`).
-- Wrong password and wrong PIM.
-- Create, reopen, unaligned writes, and fallback to the backup header.
-- Rekey: changing password/PIM, rotating the salt, repairing a damaged primary header,
-  and adopting a volume that still uses a typed password.
-- The YubiKey HID frame and response protocol, against a simulated key (including the
-  touch-wait path).
-- hdiutil plist parsing.
+## Security notes
 
-The darwin-only code (`hid_darwin.go`, `session_darwin.go`) type-checks against the real
-cgofuse and go-hid APIs, but **has not run on a Mac yet**. Things to check first:
+- The YubiKey secret protects a volume like a password: anyone with the secret and the volume file can open it. Keep a backup key, and keep the secret offline.
+- Use `--touch` (see [YubiKey setup](#yubikey-setup)).
+- A mounted volume stays mounted until you unmount it. There is no automatic unmount on sleep or screen lock yet.
+- XTS does not authenticate data. Someone with write access to the volume file can move or copy sectors without being detected. VeraCrypt has the same property.
+- `sudo ykvera mount` makes the volume readable by all local users (`allow_other`).
 
-1. **YubiKey on macOS.** It may ask for *Input Monitoring* permission for the terminal,
-   because the OTP interface is a HID keyboard.
-2. **FUSE plus hdiutil as a normal user.** VeraCrypt adds `allow_other` only when running
-   as root. Extra FUSE options can be passed with `YKVERA_FUSE_OPTS="-o foo"`.
-3. **APFS on the raw attached disk.** A bare APFS container does not mount through
-   `hdiutil` in this setup; use `-fs exfat` or `-fs hfs`. A real APFS volume would need
-   a GPT partition map inside the VeraCrypt container.
+## Tests
+
+`go test ./...` runs on macOS and Linux; the `*_darwin_test.go` files run on macOS only. The tests cover:
+
+- real VeraCrypt volumes from cryptsetup's test suite, and a TrueCrypt Twofish volume (`internal/vc/testdata`);
+- wrong password and wrong PIM;
+- create, reopen, unaligned writes, and fallback to the backup header;
+- rekey: changing the password and PIM, rotating the salt, repairing a damaged primary header, adopting a volume;
+- the YubiKey protocol against a simulated key, including the touch wait;
+- `hdiutil` plist parsing;
+- CommonCrypto XTS output against the portable implementation (`go test ./internal/ccxts`).
 
 ## Layout
 
 ```
-cmd/ykvera            CLI (create, mount, unmount, list, change-password, show-password, internal __serve)
-internal/vc           VeraCrypt header format, PBKDF2, AES/Serpent/Twofish XTS sector I/O, creation, rekey
-internal/yk           YubiKey OTP HMAC-SHA1 challenge-response (macOS HID transport)
-internal/mount        FUSE image filesystem + hdiutil (macOS), mount state files
-internal/ccxts        AES-XTS via Apple CommonCrypto (benchmark + self-test only, for now)
+cmd/ykvera            CLI; hidden commands __serve (background FUSE server) and __gui (JSON for the app)
+internal/vc           VeraCrypt header format, PBKDF2, XTS sector I/O, creation, rekey
+internal/yk           YubiKey HMAC-SHA1 challenge-response (macOS HID)
+internal/mount        FUSE image server, hdiutil attach and detach, mount state files
+internal/ccxts        AES-XTS through Apple CommonCrypto (benchmark and self-test)
+gui/                  ykVera.app: SwiftUI interface and HID transport (see gui/README.md)
+third_party/cgofuse   cgofuse fork with the static FUSE-T link
+third_party/fuse-t    vendored FUSE-T files (not tracked by git; see Bundled FUSE-T)
+scripts/              build.py, build-app.py, fuset.py, vendor-fuse-t.sh, signing and icon tools
 ```
-
-Linux later: implement `internal/yk` over hidraw, and in place of FUSE either map the
-volume with dm-crypt through libcryptsetup or reuse cgofuse plus a loop device.
 
 ## License
 
-ykvera is licensed under the Apache License, Version 2.0. See `LICENSE` and
-`NOTICE`.
+ykvera is licensed under the Apache License, Version 2.0; see `LICENSE` and `NOTICE`. Third-party components and the GPL-2.0 test fixtures are documented in `THIRD_PARTY_NOTICES.md`.
 
-Third-party components, the VeraCrypt/TrueCrypt attribution for the macOS FUSE
-option values, and the GPL-2.0 test fixtures are documented in
-`THIRD_PARTY_NOTICES.md` (full texts in `LICENSES/`).
-
-VeraCrypt and TrueCrypt are trademarks of their respective owners. ykvera is
-not affiliated with, endorsed by, or sponsored by IDRIX, AM Crypto, or the
-VeraCrypt or TrueCrypt projects. "VeraCrypt" is used only to describe format
-compatibility.
+VeraCrypt and TrueCrypt are trademarks of their respective owners. ykvera is not affiliated with, endorsed by, or sponsored by IDRIX, AM Crypto, or the VeraCrypt and TrueCrypt projects. "VeraCrypt" describes format compatibility only.

@@ -1,97 +1,44 @@
 # ykVera.app
 
-Superminimal native macOS frontend for ykvera. It exists mainly so macOS grants
-**Input Monitoring** to ykVera itself instead of the terminal: the Swift app talks
-to the YubiKey over IOKit HID, while the bundled Go helper does the VeraCrypt work.
+A small native macOS front end for ykvera. The app talks to the YubiKey over IOKit HID, so macOS grants Input Monitoring to the app rather than to a terminal. The bundled Go helper, `ykvera-helper`, does the VeraCrypt work.
+
+## Requirements
+
+- macOS. FUSE-T is bundled with the helper: it is linked statically and its mount program is installed under `~/.fuse-t` on first use. Create and mount need it; show password and change password do not.
+- A YubiKey with an HMAC-SHA1 secret in slot 1 or 2.
 
 ## What it does
 
-- The main window is a small dashboard: status, mounted volumes, log, and action
-  buttons. It has no volume/passphrase fields.
-- **Create…**, **Mount…**, **Show password…** and **Change password…** open
-  sheets with all the fields for that operation.
-- Create, Mount and Change password show progress and close on success; Show
-  password stays open so the password can be copied.
-- Mount/unmount the selected volume; the mounted list comes from ykvera's state
-  files. Create defaults to exFAT (a bare APFS raw container may not mount).
-- Slot 1 is the default; slot 2 remains selectable but is reserved on this YubiKey.
-- The app logs launch/permission/operation failures to `~/Library/Logs/ykVera.log`.
+- A dashboard with the status, the mounted volumes, a log and the action buttons.
+- **Create…**, **Mount**, **Change password…** and **Show password…** open sheets with the fields for that operation. Create, Mount and Change password close when they succeed. Show password stays open so you can copy the password.
+- **Copy** puts the recovery password on the clipboard, marked as concealed so that clipboard managers which follow the convention do not keep it. The clipboard is cleared after 60 seconds, unless something else was copied in the meantime.
+- Passphrases are typed into secure fields and are not written to disk.
+- Create defaults to exFAT, because a bare APFS container may not mount.
+- Slot 1 is the default; slot 2 can be selected.
+- Errors and the permission state are logged to `~/Library/Logs/ykVera.log`.
 
-The Swift app owns the YubiKey HID interface (so macOS grants Input Monitoring to
-the app, not the terminal); the bundled Go helper does the VeraCrypt work.
-
-## Layout
-
-```
-gui/YubiKeyHID.swift    IOKit HID transport + YubiKey frame protocol
-gui/HelperRunner.swift  launches the Go helper, JSON/NDJSON, answers HID requests
-gui/AppModel.swift      app state and actions (mount/create/password/permissions)
-gui/YkVeraApp.swift     SwiftUI views and sheets
-gui/Info.plist          bundle metadata (it.flare.ykvera)
-gui/AppIcon.icns        orange rounded square with a white "yK"
-gui/hidtest/main.swift  command-line HID harness, not bundled
-scripts/build-app.py    builds dist/ykVera.app (Go helper + Swift app + codesign)
-scripts/make-icon.swift draws the icon PNGs (run manually to change the design)
-scripts/make-icns.py    assembles gui/AppIcon.icns from the PNGs
-```
-
-The bundled helper is called `ykvera-helper`, not `ykvera`: macOS volumes are
-case-insensitive, so `ykvera` and the app executable `ykVera` would collide.
-
-## Build and run
+## Build
 
 ```sh
-python3 scripts/build-app.py
+python3 scripts/build-app.py          # builds dist/ykVera.app
 open dist/ykVera.app
 ```
 
-`build-app.py` runs a small regression test before signing: it compiles
-`gui/helpertest` and feeds it `gui/helpertest/fake-helper.sh`, which emits many
-NDJSON stdout and stderr lines like create/mount do.
-
-`build-app.py` copies `gui/AppIcon.icns` into the bundle; if the icon is missing it
-regenerates it with `make-icon.swift` and `make-icns.py`.
-
-Ad-hoc signatures change on every build, so macOS may forget Input Monitoring and
-Network Volumes. Run this once in your normal Terminal (not from a restricted or
-headless shell):
-
-```sh
-cd /Users/admin/Scripts/ykVera
-bash scripts/make-signing-cert.sh
-python3 scripts/build-app.py
-```
-
-The script creates a local self-signed Code Signing identity in a dedicated
-keychain, trusts it, and `build-app.py` uses it automatically on every build. If
-the trust prompt appears, approve it. If the script says the certificate is not
-trusted, open Keychain Access → login → `ykVera Self Signed` → Trust → Code
-Signing → Always Trust, then rerun the build.
-
-Grant Input Monitoring and Network Volumes one final time after switching from
-ad-hoc to the stable identity; subsequent rebuilds keep the same identity. The
-YubiKey test and all volume operations default to slot 1; touch the YubiKey when
-prompted.
+- Without a maintainer keychain, the app is signed ad-hoc: no keychain and no password are needed. macOS asks for Input Monitoring and Network Volumes again after every rebuild.
+- Maintainers keep a stable identity with `scripts/make-signing-cert.sh`. See the [main README](../README.md#for-maintainers).
+- Before signing, the build runs a regression test of the helper's JSON reader against a fake helper that emits many lines.
 
 ## Permissions
 
-macOS grants these per app **and per user account**:
+macOS grants these per app and per user account. Restart ykVera after changing them.
 
-- **Input Monitoring** — opening the YubiKey HID interface. Requested at launch
-  with `IOHIDRequestAccess`; if denied, use the app's Settings buttons.
-- **Files and Folders → Network Volumes** — FUSE-T exposes the decrypted image as
-  an NFS volume. There is no public API to request it: the prompt appears on the
-  first mount/create, and the app shows the Settings button if the helper reports
-  a permission failure.
-- **Local Network** — only if FUSE-T is switched to its SMB backend.
-
-Restart ykVera after changing permissions.
+- **Input Monitoring**: needed to open the YubiKey's HID interface. The app asks at launch. If you denied it, use the buttons in the Permissions sheet.
+- **Files and Folders → Network Volumes**: FUSE-T exposes the decrypted image as a network volume. There is no public API to request this permission, so macOS prompts on the first mount or create. The app shows a Settings button when the helper reports a permission error.
+- **Local Network**: only with FUSE-T's SMB backend.
 
 ## JSON protocol
 
-The app launches `Contents/MacOS/ykvera-helper __gui`, writes one request line to
-stdin, and reads newline-delimited JSON from stdout. HID requests go in the other
-direction on the same stdin stream.
+The app starts `Contents/MacOS/ykvera-helper __gui` and writes one request line to its stdin. The helper writes newline-delimited JSON to stdout: progress events, then one final response. HID requests travel the other way over the same stdin stream.
 
 Request:
 
@@ -99,8 +46,7 @@ Request:
 {"action":"mount","file":"/Users/me/vault.hc","slot":1,"pim":0,"passphrase":"..."}
 ```
 
-Actions: `mount`, `unmount`, `list`, `create`, `show-password`,
-`change-password`.
+Actions: `mount`, `unmount`, `list`, `create`, `show-password`, `change-password`.
 
 Events:
 
@@ -109,15 +55,7 @@ Events:
 {"event":"progress","done":250000000,"total":524288000}
 ```
 
-The app answers a HID event with:
-
-```json
-{"hid_response":"<base64 20-byte HMAC>"}
-```
-
-or `{"hid_error":"..."}`. The Go side composes `hex(response) + passphrase` and
-never opens the YubiKey in GUI mode, so the app is the only process that needs
-Input Monitoring.
+The app answers a `hid` event with `{"hid_response":"<base64 20-byte HMAC>"}`, or with `{"hid_error":"..."}`. The helper computes the volume password from the response and the passphrase. In GUI mode it never opens the YubiKey itself.
 
 Final response:
 
@@ -126,23 +64,35 @@ Final response:
 {"ok":false,"error":"..."}
 ```
 
-## Helper protocol harness
+## Layout
+
+```
+gui/YubiKeyHID.swift    IOKit HID transport and the YubiKey frame protocol
+gui/HelperRunner.swift  starts the helper, reads its JSON, answers HID requests
+gui/AppModel.swift      app state and actions
+gui/YkVeraApp.swift     SwiftUI views and sheets
+gui/Info.plist          bundle metadata (it.flare.ykvera)
+gui/AppIcon.icns        app icon
+gui/helpertest/         regression test for the JSON reader (run by build-app.py)
+gui/hidtest/            command-line HID harness, not bundled
+scripts/build-app.py    builds dist/ykVera.app
+scripts/make-icon.swift, scripts/make-icns.py    regenerate the icon (manual)
+```
+
+The helper is called `ykvera-helper`, not `ykvera`: macOS file systems are case-insensitive, so `ykvera` and the app executable `ykVera` would collide.
+
+## Development harnesses
 
 ```sh
+# Runs `list` through the same process and JSON code as the app.
 swiftc -O -o /tmp/yk-helpertest gui/YubiKeyHID.swift gui/HelperRunner.swift \
   gui/helpertest/main.swift -framework IOKit -framework Foundation
 /tmp/yk-helpertest dist/ykVera.app/Contents/MacOS/ykvera-helper
-```
 
-It runs the `list` action through the same process/JSON plumbing as the app.
-
-## HID harness
-
-```sh
+# Sends one 64-byte challenge (128 hex characters) to a slot and prints the response.
 swiftc -O -o /tmp/yk-hidtest gui/YubiKeyHID.swift gui/hidtest/main.swift \
   -framework IOKit -framework Foundation
-/tmp/yk-hidtest 1 <128 hex chars>
+/tmp/yk-hidtest 1 <128 hex characters>
 ```
 
-The harness uses the terminal's Input Monitoring grant; the app bundle is what
-matters for the final UX.
+The HID harness uses the terminal's Input Monitoring grant, not the app's.

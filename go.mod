@@ -12,3 +12,6 @@ require (
 )
 
 require golang.org/x/sys v0.50.0 // indirect
+
+// Local fork of cgofuse: FUSE-T is linked statically instead of loaded with dlopen.
+replace github.com/winfsp/cgofuse => ./third_party/cgofuse

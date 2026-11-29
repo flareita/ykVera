@@ -59,7 +59,7 @@ func TestWaitImageTimeout(t *testing.T) {
 	if !strings.Contains(err.Error(), imageName) {
 		t.Fatalf("error %q does not name %s", err, imageName)
 	}
-	if fuseTInUse() && !strings.Contains(err.Error(), "Network Volumes") {
+	if !strings.Contains(err.Error(), "Network Volumes") {
 		t.Fatalf("error %q does not mention the Network Volumes permission", err)
 	}
 }
@@ -91,7 +91,7 @@ func TestHDIUtilHint(t *testing.T) {
 	}
 
 	permission := hdiutilHint("hdiutil: attach failed - Operation not permitted")
-	if fuseTInUse() && !strings.Contains(permission, "Network Volumes") {
+	if !strings.Contains(permission, "Network Volumes") {
 		t.Errorf("permission hint = %q, want Network Volumes", permission)
 	}
 

@@ -146,22 +146,11 @@ func fuseOptions() []string {
 const networkVolumesHint = `macOS may be blocking access to FUSE-T's network volume.
 Grant "Network Volumes" to ykVera (or your terminal, when using the CLI) in System Settings > Privacy & Security > Files and Folders, then restart it.`
 
-// fuseTInUse reports whether cgofuse will load FUSE-T rather than macFUSE.
-func fuseTInUse() bool {
-	if _, err := os.Stat("/usr/local/lib/libfuse-t.dylib"); err != nil {
-		return false
-	}
-	_, err := os.Stat("/usr/local/lib/libfuse.2.dylib")
-	return err != nil // cgofuse prefers macFUSE when both are installed
-}
-
 // fuseTHint explains the permission FUSE-T needs when mounting or reading the
 // image fails. FUSE-T exposes the image as a network volume, and macOS gates
-// access to it per user account (and per app).
+// access to it per user account (and per app). FUSE-T is linked statically, so
+// it is always the FUSE implementation in use.
 func fuseTHint() string {
-	if !fuseTInUse() {
-		return ""
-	}
 	return "\n\nhint: " + networkVolumesHint
 }
 
@@ -203,6 +192,9 @@ type Session struct {
 
 // Start serves vol over FUSE and attaches it. On error, vol is left open.
 func Start(vol *vc.Volume, opt AttachOptions) (*Session, error) {
+	if err := installNFSServer(); err != nil {
+		return nil, fmt.Errorf("install the FUSE-T mount program: %w", err)
+	}
 	dir, err := os.MkdirTemp("", "ykvera-fuse-")
 	if err != nil {
 		return nil, err
@@ -219,7 +211,7 @@ func Start(vol *vc.Volume, opt AttachOptions) (*Session, error) {
 		var err error
 		defer func() {
 			if r := recover(); r != nil { // cgofuse panics when no FUSE library is found
-				err = fmt.Errorf("%v: install FUSE-T (https://www.fuse-t.org) or macFUSE", r)
+				err = fmt.Errorf("%v: FUSE-T failed to initialize", r)
 			}
 			s.mountErr = err
 			close(s.mountDone)
@@ -273,10 +265,7 @@ func (s *Session) waitImage(timeout time.Duration) error {
 		default:
 		}
 		if time.Now().After(deadline) {
-			if fuseTInUse() {
-				return fmt.Errorf("FUSE mount did not expose %s within %s.\n%s\nFUSE-T log: ~/Library/Logs/fuse-t/fuse-t.log", imageName, timeout, networkVolumesHint)
-			}
-			return fmt.Errorf("FUSE mount did not expose %s within %s; check the FUSE-T/macFUSE messages above", imageName, timeout)
+			return fmt.Errorf("FUSE mount did not expose %s within %s.\n%s\nFUSE-T log: ~/Library/Logs/fuse-t/fuse-t.log", imageName, timeout, networkVolumesHint)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}

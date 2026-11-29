@@ -1,2 +1,17 @@
 /ykvera
 /dist/
+
+# Signing material: never commit keys, certificates or keychains.
+*.p12
+*.keychain-db
+*.pem
+
+# Local copy of FUSE-T's static library, headers and mount helper (license: see LICENSE.rtf there).
+/third_party/fuse-t/
+
+# Copy of FUSE-T's NFS server, embedded by internal/mount (copied by the build scripts).
+/internal/mount/bin/
+
+# Python bytecode from the build scripts.
+__pycache__/
+*.pyc

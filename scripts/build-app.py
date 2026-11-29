@@ -5,9 +5,11 @@
     python3 scripts/build-app.py --identity "ykVera Self Signed"
     python3 scripts/build-app.py --no-sign
 
-If the ykVera Self Signed identity created by scripts/make-signing-cert.sh is
-available, it is used automatically. Otherwise the app is signed ad-hoc ("-");
-TCC then treats every rebuild as a new app, so a stable identity is preferable.
+Without a signing keychain (scripts/make-signing-cert.sh was never run) the app
+is signed ad-hoc: no keychain and no password are needed, but macOS asks for
+Input Monitoring and Network Volumes again after every rebuild. With the
+maintainer's keychain, the ykVera Self Signed identity is used, and the build
+stops when it is missing.
 """
 
 from __future__ import annotations
@@ -20,6 +22,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fuset  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "dist" / "ykVera.app"
 CONTENTS = APP / "Contents"
@@ -28,23 +33,20 @@ RESOURCES = CONTENTS / "Resources"
 GUI = ROOT / "gui"
 
 SIGNING_KEYCHAIN = Path.home() / "Library/Keychains/ykvera-signing.keychain-db"
-SIGNING_PASSFILE = Path.home() / ".ykvera-signing-pass"
 DEFAULT_IDENTITY = "ykVera Self Signed"
 
 
-def run(cmd: list[str]) -> None:
+def run(cmd: list[str], env: dict[str, str] | None = None) -> None:
     print("==>", " ".join(str(part) for part in cmd), flush=True)
-    subprocess.run(cmd, cwd=ROOT, check=True)
+    subprocess.run(cmd, cwd=ROOT, env=env, check=True)
 
 
 def unlock_signing_keychain() -> None:
-    if SIGNING_KEYCHAIN.exists() and SIGNING_PASSFILE.exists():
-        password = SIGNING_PASSFILE.read_text(encoding="utf-8").strip()
-        if password:
-            subprocess.run(
-                ["security", "unlock-keychain", "-p", password, str(SIGNING_KEYCHAIN)],
-                capture_output=True,
-            )
+    # Only reached when the identity is not visible, which usually means the
+    # keychain is locked: security asks for its password in the terminal. Do not
+    # use -u: that tries the login password, and this keychain has its own.
+    if SIGNING_KEYCHAIN.exists():
+        subprocess.run(["security", "unlock-keychain", str(SIGNING_KEYCHAIN)], check=False)
 
 
 def has_identity(name: str) -> bool:
@@ -72,21 +74,31 @@ def main() -> int:
     parser.add_argument(
         "--identity",
         default=None,
-        help='codesign identity (default: "ykVera Self Signed" if installed, else ad-hoc "-")',
+        help=f'codesign identity (default: "{DEFAULT_IDENTITY}" when the signing keychain exists, else ad-hoc "-")',
     )
     parser.add_argument("--no-sign", action="store_true", help="skip codesign")
     args = parser.parse_args()
 
     identity = args.identity or os.environ.get("YKVERA_SIGN_IDENTITY")
     if not args.no_sign and not identity:
-        unlock_signing_keychain()
-        if has_identity(DEFAULT_IDENTITY):
+        if not SIGNING_KEYCHAIN.exists():
+            identity = "-"
+        else:
+            if not has_identity(DEFAULT_IDENTITY):
+                unlock_signing_keychain()
+            if not has_identity(DEFAULT_IDENTITY):
+                print(
+                    f'error: the signing keychain exists, but the identity "{DEFAULT_IDENTITY}" is missing or not trusted.\n'
+                    "       Check it in Keychain Access, or pass --identity - to sign ad-hoc\n"
+                    "       (this resets the macOS permissions for ykVera).",
+                    file=sys.stderr,
+                )
+                return 1
             identity = DEFAULT_IDENTITY
-    if not args.no_sign and not identity:
-        identity = "-"
+    if not args.no_sign and identity == "-":
         print(
-            "warning: signing ad-hoc; macOS may forget permissions after a rebuild.\n"
-            "         run scripts/make-signing-cert.sh once for a stable identity.",
+            "warning: signing ad-hoc: macOS asks for Input Monitoring and Network Volumes again after every rebuild.\n"
+            "         Maintainers: scripts/make-signing-cert.sh creates a stable identity.",
             file=sys.stderr,
         )
 
@@ -96,6 +108,12 @@ def main() -> int:
     swift = shutil.which("swiftc")
     if not swift:
         print("error: swiftc not found; install Xcode Command Line Tools", file=sys.stderr)
+        return 1
+
+    try:
+        fuset.prepare()
+    except fuset.FuseTError as exc:
+        print(f"error: {exc}", file=sys.stderr)
         return 1
 
     shutil.rmtree(APP, ignore_errors=True)
@@ -153,6 +171,8 @@ def main() -> int:
     # -o path when that path is inside an app bundle.
     # Use a distinct name: macOS volumes are case-insensitive, so "ykvera" and
     # the app executable "ykVera" are the same file.
+    build_env = os.environ.copy()
+    build_env["CGO_ENABLED"] = "1"  # cgofuse needs cgo for the static FUSE-T link
     run(
         [
             "go",
@@ -162,7 +182,8 @@ def main() -> int:
             "-o",
             str(MACOS / "ykvera-helper"),
             "./cmd/ykvera",
-        ]
+        ],
+        env=build_env,
     )
 
     icon = GUI / "AppIcon.icns"
@@ -172,6 +193,11 @@ def main() -> int:
     RESOURCES.mkdir(parents=True)
     shutil.copy2(icon, RESOURCES / "AppIcon.icns")
     shutil.copy2(GUI / "Info.plist", CONTENTS / "Info.plist")
+    licenses = RESOURCES / "Licenses"
+    licenses.mkdir()
+    for name in ("FUSE-T.txt", "LGPL-2.1.txt", "MIT-cgofuse.txt"):
+        shutil.copy2(ROOT / "LICENSES" / name, licenses / name)
+    shutil.copy2(ROOT / "THIRD_PARTY_NOTICES.md", RESOURCES / "THIRD_PARTY_NOTICES.md")
 
     if not args.no_sign:
         run(["codesign", "--force", "--sign", identity, str(MACOS / "ykvera-helper")])

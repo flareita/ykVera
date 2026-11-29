@@ -22,27 +22,22 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fuset  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 GO_MOD = ROOT / "go.mod"
 DEFAULT_OUTPUT = ROOT / "ykvera"
 
-# cgofuse looks in these directories on macOS. FUSE-T uses /usr/local/include/fuse;
-# macFUSE uses /usr/local/include/osxfuse/fuse. The Homebrew prefixes are there
-# for completeness.
+# FUSE-T is vendored in third_party/fuse-t and linked statically; the cgofuse
+# fork points its cgo flags there. The system paths remain as a fallback for
+# maintainers who prefer an installed FUSE.
 FUSE_INCLUDE_CANDIDATES = (
+    fuset.INCLUDE,
     Path("/usr/local/include/fuse"),
     Path("/usr/local/include/osxfuse/fuse"),
     Path("/opt/homebrew/include/fuse"),
     Path("/opt/homebrew/include/osxfuse/fuse"),
-)
-
-FUSE_LIB_CANDIDATES = (
-    Path("/usr/local/lib/libfuse-t.dylib"),
-    Path("/usr/local/lib/libfuse.2.dylib"),
-    Path("/usr/local/lib/libosxfuse.2.dylib"),
-    Path("/opt/homebrew/lib/libfuse-t.dylib"),
-    Path("/opt/homebrew/lib/libfuse.2.dylib"),
-    Path("/opt/homebrew/lib/libosxfuse.2.dylib"),
 )
 
 
@@ -164,32 +159,9 @@ def resolve_fuse_include(explicit: str | None) -> Path:
             return candidate
 
     raise BuildError(
-        "FUSE headers not found (fuse.h). Install FUSE-T (recommended, no "
-        "kernel extension):\n"
-        "      brew install --cask fuse-t\n"
-        "    or macFUSE:\n"
-        "      brew install --cask macfuse\n"
-        "    Then rerun this script. If the headers are in a custom directory, "
-        "pass --fuse-include DIR."
-    )
-
-
-def find_fuse_library() -> Path | None:
-    for candidate in FUSE_LIB_CANDIDATES:
-        if candidate.exists():
-            return candidate
-    return None
-
-
-def check_runtime_library() -> None:
-    lib = find_fuse_library()
-    if lib:
-        detail(f"FUSE library: {lib}")
-        return
-    print(
-        "    warning: no FUSE runtime library found. The build will work, but "
-        "`ykvera mount` will fail until FUSE-T or macFUSE is installed.",
-        flush=True,
+        "FUSE headers not found (fuse.h). The vendored copy under "
+        "third_party/fuse-t is missing; see README.md. If the headers are in a "
+        "custom directory, pass --fuse-include DIR."
     )
 
 
@@ -265,13 +237,17 @@ def main(argv: list[str]) -> int:
         output = ROOT / output
     output.parent.mkdir(parents=True, exist_ok=True)
 
+    try:
+        fuset.prepare()
+    except fuset.FuseTError as exc:
+        raise BuildError(str(exc)) from None
+    detail("FUSE-T: static library, headers and NFS server ready")
+
     fuse_include = resolve_fuse_include(args.fuse_include)
     detail(f"FUSE headers: {fuse_include}")
-    check_runtime_library()
 
-    # cgofuse already passes -I/usr/local/include/fuse and
-    # -I/usr/local/include/osxfuse/fuse, so only override CGO_CFLAGS when the
-    # user supplied a custom location.
+    # The cgofuse fork already passes -Ithird_party/fuse-t/include/fuse, so
+    # only override CGO_CFLAGS when the user supplied a custom location.
     env = build_env(fuse_include, custom_include=args.fuse_include is not None)
 
     if args.clean:

@@ -369,8 +369,20 @@ final class AppModel: ObservableObject {
     }
 
     func copyPassword() {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(password, forType: .string)
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(password, forType: .string)
+        // Marks the value as secret, so clipboard managers do not keep it in their history.
+        pasteboard.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+        pasteboard.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))
+        let copied = pasteboard.changeCount
+        status = "Password copied. The clipboard is cleared in 60 seconds."
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
+            // Leave the clipboard alone if something else was copied in the meantime.
+            if NSPasteboard.general.changeCount == copied {
+                NSPasteboard.general.clearContents()
+            }
+        }
     }
 
     func createVolume() {
