@@ -854,6 +854,8 @@ struct WindowTopAnchor: NSViewRepresentable {
         private var adjusting = false
         private var resizeObserver: NSObjectProtocol?
         private var moveObserver: NSObjectProtocol?
+        private var moveWorkItem: DispatchWorkItem?
+        private var correctionWorkItem: DispatchWorkItem?
 
         func attach(to window: NSWindow?) {
             guard let window, self.window !== window else { return }
@@ -877,6 +879,10 @@ struct WindowTopAnchor: NSViewRepresentable {
         }
 
         private func detach() {
+            moveWorkItem?.cancel()
+            moveWorkItem = nil
+            correctionWorkItem?.cancel()
+            correctionWorkItem = nil
             if let resizeObserver {
                 NotificationCenter.default.removeObserver(resizeObserver)
             }
@@ -890,6 +896,10 @@ struct WindowTopAnchor: NSViewRepresentable {
 
         private func windowDidResize(_ note: Notification) {
             guard !adjusting, let window = note.object as? NSWindow else { return }
+            // A content-size change can post didMove before didResize. Ignore
+            // that move: lastTop must still be the pre-resize top.
+            moveWorkItem?.cancel()
+            moveWorkItem = nil
             guard !window.styleMask.contains(.fullScreen) else {
                 lastTop = window.frame.maxY
                 return
@@ -905,11 +915,41 @@ struct WindowTopAnchor: NSViewRepresentable {
             window.setFrame(frame, display: true)
             adjusting = false
             lastTop = window.frame.maxY
+            correctAfterAnimation(top: lastTop)
+        }
+
+        /// AppKit may recenter a content-sized window after the resize
+        /// animation. Run once more after it settles, still keeping the top.
+        private func correctAfterAnimation(top: CGFloat) {
+            correctionWorkItem?.cancel()
+            let item = DispatchWorkItem { [weak self] in
+                guard let self, !self.adjusting, let window = self.window else { return }
+                let current = window.frame.maxY
+                guard abs(current - top) > 0.5 else { return }
+                self.adjusting = true
+                var frame = window.frame
+                frame.origin.y += top - current
+                window.setFrame(frame, display: true)
+                self.adjusting = false
+                self.lastTop = window.frame.maxY
+            }
+            correctionWorkItem = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: item)
         }
 
         private func windowDidMove(_ note: Notification) {
             guard !adjusting, let window = note.object as? NSWindow else { return }
-            lastTop = window.frame.maxY
+            // A user move must update the anchor. Debounce it so a resize that
+            // posts didMove + didResize in that order is not mistaken for a
+            // move and does not defeat the top anchor.
+            moveWorkItem?.cancel()
+            let top = window.frame.maxY
+            let item = DispatchWorkItem { [weak self] in
+                guard let self, !self.adjusting else { return }
+                self.lastTop = top
+            }
+            moveWorkItem = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: item)
         }
 
         deinit {
