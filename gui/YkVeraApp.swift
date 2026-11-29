@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 enum BuildInfo {
-    static let version = "0.4.3-slot1"
+    static let version = "0.4.4-slot1"
 }
 
 enum Brand {

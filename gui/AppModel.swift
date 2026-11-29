@@ -187,15 +187,23 @@ final class AppModel: ObservableObject {
     }
 
     func restartApp() {
-        let url = Bundle.main.bundleURL
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.createsNewApplicationInstance = true
-        configuration.activates = true
-        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in
-            DispatchQueue.main.async {
-                NSApplication.shared.terminate(nil)
+        // NSApplication.terminate is deferred while a SwiftUI sheet is modal.
+        // Launch a new instance first, then force the old process out.
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        task.arguments = ["-n", Bundle.main.bundleURL.path]
+        do {
+            try task.run()
+            task.waitUntilExit()
+            guard task.terminationStatus == 0 else {
+                status = "Could not restart ykVera (open exited with \(task.terminationStatus))."
+                return
             }
+        } catch {
+            status = "Could not restart ykVera: \(error.localizedDescription)"
+            return
         }
+        exit(0)
     }
 
     func openInputMonitoringSettings() {
