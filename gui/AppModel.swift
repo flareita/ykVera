@@ -144,7 +144,9 @@ final class AppModel: ObservableObject {
         inputMonitoring = YubiKeyHID.inputMonitoringGranted()
         guard inputMonitoring else {
             status = "Input Monitoring is required for the YubiKey. Grant it in Settings, then Recheck."
-            showPermissions = true
+            if !showMount && !showCreate && !showChange && !showPassword {
+                showPermissions = true
+            }
             return false
         }
         return true
@@ -159,6 +161,18 @@ final class AppModel: ObservableObject {
         recheckPermissions()
         guard inputMonitoring else { return }
         testYubiKey()
+    }
+
+    func restartApp() {
+        let url = Bundle.main.bundleURL
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        configuration.activates = true
+        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in
+            DispatchQueue.main.async {
+                NSApplication.shared.terminate(nil)
+            }
+        }
     }
 
     func openInputMonitoringSettings() {

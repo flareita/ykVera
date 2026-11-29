@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 enum BuildInfo {
-    static let version = "0.4.0-slot1"
+    static let version = "0.4.1-slot1"
 }
 
 enum Brand {
@@ -22,6 +22,10 @@ struct YkVeraApp: App {
         .windowResizability(.contentSize)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            CommandGroup(after: .appInfo) {
+                Button("Restart ykVera") { model.restartApp() }
+                    .keyboardShortcut("r", modifiers: [.command, .shift])
+            }
         }
     }
 }
