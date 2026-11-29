@@ -527,9 +527,11 @@ struct MountView: View {
 
             Form {
                 Section {
-                    HStack {
-                        TextField("File", text: $model.volumePath).inputFieldBackground()
-                        Button("Choose…") { model.chooseVolume() }
+                    LabeledContent("File") {
+                        HStack(spacing: 8) {
+                            TextField("", text: $model.volumePath).inputFieldBackground()
+                            Button("Choose…") { model.chooseVolume() }
+                        }
                     }
                     Picker("YubiKey slot", selection: $model.slot) {
                         Text("Slot 1").tag(1)
@@ -587,21 +589,26 @@ struct CreateVolumeView: View {
 
             Form {
                 Section {
-                    HStack {
-                        TextField("File", text: $model.createPath).inputFieldBackground()
-                        Button("Choose…") { model.chooseCreatePath() }
+                    LabeledContent("File") {
+                        HStack(spacing: 8) {
+                            TextField("", text: $model.createPath).inputFieldBackground()
+                            Button("Choose…") { model.chooseCreatePath() }
+                        }
                     }
-                    HStack {
-                        TextField("Size", text: $model.createSize).inputFieldBackground()
-                            .frame(width: 90)
+                    HStack(spacing: 8) {
+                        Text("Size")
+                        TextField("", text: $model.createSize).inputFieldBackground()
+                            .frame(width: 80)
                         Picker("Unit", selection: $model.createUnit) {
                             Text("MB").tag("MB")
                             Text("GB").tag("GB")
                         }
                         .labelsHidden()
-                        .frame(width: 90)
-                        TextField("PIM", text: $model.pim).inputFieldBackground()
-                            .frame(width: 90)
+                        .frame(width: 80)
+                        Text("PIM")
+                            .padding(.leading, 8)
+                        TextField("", text: $model.pim).inputFieldBackground()
+                            .frame(width: 110)
                     }
                     Picker("YubiKey slot", selection: $model.slot) {
                         Text("Slot 1").tag(1)
@@ -674,9 +681,11 @@ struct ChangePasswordView: View {
 
             Form {
                 Section {
-                    HStack {
-                        TextField("Volume file", text: $model.volumePath).inputFieldBackground()
-                        Button("Choose…") { model.chooseVolume() }
+                    LabeledContent("Volume file") {
+                        HStack(spacing: 8) {
+                            TextField("", text: $model.volumePath).inputFieldBackground()
+                            Button("Choose…") { model.chooseVolume() }
+                        }
                     }
                     Picker("YubiKey slot", selection: $model.slot) {
                         Text("Slot 1").tag(1)
