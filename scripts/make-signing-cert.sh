@@ -31,7 +31,11 @@ openssl req -x509 -newkey rsa:2048 -sha256 -days 3650 -nodes \
     -addext "keyUsage=critical,digitalSignature" \
     -addext "extendedKeyUsage=codeSigning"
 
-openssl pkcs12 -export -inkey "$WORK/key.pem" -in "$WORK/cert.pem" \
+# OpenSSL 4 defaults to a modern PKCS#12 MAC that macOS security import
+# rejects as "MAC verification failed"; force SHA-1 + 3DES, which it accepts.
+openssl pkcs12 -export -legacy -macalg sha1 \
+    -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES \
+    -inkey "$WORK/key.pem" -in "$WORK/cert.pem" \
     -out "$WORK/key.p12" -name "$NAME" -passout "pass:$PASS"
 
 if [ ! -f "$KEYCHAIN" ]; then
@@ -39,8 +43,14 @@ if [ ! -f "$KEYCHAIN" ]; then
     security set-keychain-settings -lut 21600 "$KEYCHAIN"
 fi
 security unlock-keychain -p "$PASS" "$KEYCHAIN"
-security import "$WORK/key.p12" -k "$KEYCHAIN" -P "$PASS" \
-    -T /usr/bin/codesign -T /usr/bin/security
+if ! security import "$WORK/key.p12" -k "$KEYCHAIN" -P "$PASS" \
+    -T /usr/bin/codesign -T /usr/bin/security; then
+    echo "PKCS#12 import failed; importing the PEM key and certificate separately."
+    security import "$WORK/cert.pem" -k "$KEYCHAIN" -f openssl \
+        -T /usr/bin/codesign -T /usr/bin/security
+    security import "$WORK/key.pem" -k "$KEYCHAIN" -f openssl \
+        -T /usr/bin/codesign -T /usr/bin/security
+fi
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$PASS" "$KEYCHAIN" >/dev/null
 
 # Make sure the signing keychain is searched by codesign.
