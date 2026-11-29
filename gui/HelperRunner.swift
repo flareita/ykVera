@@ -128,8 +128,7 @@ final class HelperRunner {
             completion(.failure(HelperError.launch("cannot encode the request")))
             return
         }
-        queue.async { [weak self] in
-            guard let self else { return }
+        queue.async {
             try? self.input?.write(contentsOf: requestData + Data([0x0a]))
 
             let errorQueue = DispatchQueue(label: "it.flare.ykvera.helper.stderr")
