@@ -23,6 +23,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 enum MenuLayout {
+    static func showAbout() {
+        let copyright = NSAttributedString(
+            string: "© Flare 2026\n",
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 11),
+                .foregroundColor: NSColor.secondaryLabelColor,
+            ]
+        )
+        let link = NSAttributedString(
+            string: "https://www.flare.it",
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 11),
+                .link: URL(string: "https://www.flare.it")!,
+                .foregroundColor: NSColor.linkColor,
+            ]
+        )
+        let credits = NSMutableAttributedString(attributedString: copyright)
+        credits.append(link)
+        NSApplication.shared.orderFrontStandardAboutPanel(options: [
+            .credits: credits,
+        ])
+    }
+
     static func apply() {
         guard let mainMenu = NSApplication.shared.mainMenu else { return }
         let aboutSelector = #selector(NSApplication.orderFrontStandardAboutPanel(_:))
@@ -72,7 +95,7 @@ struct YkVeraApp: App {
             CommandGroup(replacing: .appInfo) {}
             CommandGroup(replacing: .help) {
                 Button("About ykVera") {
-                    NSApplication.shared.orderFrontStandardAboutPanel(nil)
+                    MenuLayout.showAbout()
                 }
             }
             CommandGroup(after: .appInfo) {
@@ -292,25 +315,45 @@ struct ContentView: View {
     // MARK: Log
 
     private var logCard: some View {
-        DisclosureGroup(isExpanded: $showLog) {
-            ScrollView {
-                Text(model.logText.isEmpty ? "No messages." : model.logText)
-                    .font(.system(size: 13, design: .monospaced))
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(8)
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                showLog.toggle()
+            } label: {
+                HStack {
+                    Label("Log", systemImage: "text.alignleft")
+                        .font(.system(size: 16, weight: .semibold))
+                    Spacer()
+                    Text(logLineCount)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                    Image(systemName: showLog ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .contentShape(Rectangle())
             }
-            .frame(height: logHeight)
-            .background(Color(nsColor: .textBackgroundColor))
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        } label: {
-            HStack {
-                Label("Log", systemImage: "text.alignleft")
-                    .font(.system(size: 16, weight: .semibold))
-                Spacer()
-                Text(logLineCount)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+            .buttonStyle(.plain)
+
+            if showLog {
+                ScrollView {
+                    Text(model.logText.isEmpty ? "No messages." : model.logText)
+                        .font(.system(size: 13, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(8)
+                }
+                .frame(height: logHeight)
+                .background(Color(nsColor: .textBackgroundColor))
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            } else {
+                // Keep the pane's height when collapsed: resizing the window
+                // here is what made the dashboard slide towards the center.
+                Text("Log hidden")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity, minHeight: logHeight)
+                    .background(Color(nsColor: .textBackgroundColor).opacity(0.35))
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
         }
         .card()
