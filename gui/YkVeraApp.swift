@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 enum BuildInfo {
-    static let version = "0.4.6-slot1"
+    static let version = "0.4.7-slot1"
 }
 
 enum Brand {
@@ -11,9 +11,93 @@ enum Brand {
     static let orange = Color.orange
 }
 
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        DispatchQueue.main.async {
+            MenuLayout.apply()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            MenuLayout.apply()
+        }
+    }
+}
+
+enum MenuLayout {
+    static func apply() {
+        guard let mainMenu = NSApplication.shared.mainMenu else { return }
+        let aboutSelector = #selector(NSApplication.orderFrontStandardAboutPanel(_:))
+
+        // Move the standard About item from the application menu to Help.
+        var aboutItem: NSMenuItem?
+        if let appMenu = mainMenu.items.first?.submenu {
+            if let index = appMenu.items.firstIndex(where: {
+                $0.action == aboutSelector ||
+                    $0.title.localizedCaseInsensitiveContains("about ykv") ||
+                    $0.title.localizedCaseInsensitiveContains("informazioni su ykv")
+            }) {
+                aboutItem = appMenu.items[index]
+                appMenu.removeItem(at: index)
+            }
+        }
+
+        var helpMenu: NSMenu?
+        if let help = mainMenu.items.first(where: {
+            $0.title == "Help" || $0.title == "Aiuto"
+        }) {
+            helpMenu = help.submenu
+        }
+        if helpMenu == nil {
+            let item = NSMenuItem(title: "Help", action: nil, keyEquivalent: "")
+            let menu = NSMenu(title: "Help")
+            item.submenu = menu
+            mainMenu.addItem(item)
+            helpMenu = menu
+        }
+
+        if let helpMenu {
+            // The default "ykVera Help" entry points at a help book we do not ship.
+            for item in helpMenu.items where item.title.localizedCaseInsensitiveContains("ykvera") &&
+                (item.title.localizedCaseInsensitiveContains("help") ||
+                    item.title.localizedCaseInsensitiveContains("aiuto")) {
+                helpMenu.removeItem(item)
+            }
+            while let first = helpMenu.items.first, first.isSeparatorItem {
+                helpMenu.removeItem(at: 0)
+            }
+            let hasAbout = helpMenu.items.contains {
+                $0.action == aboutSelector ||
+                    $0.title.localizedCaseInsensitiveContains("about ykv") ||
+                    $0.title.localizedCaseInsensitiveContains("informazioni su ykv")
+            }
+            if !hasAbout {
+                let item = aboutItem ?? NSMenuItem(
+                    title: "About ykVera",
+                    action: aboutSelector,
+                    keyEquivalent: ""
+                )
+                if item.target == nil {
+                    item.target = NSApplication.shared
+                }
+                helpMenu.insertItem(item, at: 0)
+                if helpMenu.items.count > 1 {
+                    helpMenu.insertItem(.separator(), at: 1)
+                }
+            }
+        }
+
+        // The app has no sidebar/toolbar, so the View menu is just noise.
+        for title in ["View", "Vista", "Visualizza"] {
+            if let item = mainMenu.items.first(where: { $0.title == title }) {
+                mainMenu.removeItem(item)
+            }
+        }
+    }
+}
+
 @main
 struct YkVeraApp: App {
     @StateObject private var model = AppModel()
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
         WindowGroup {
