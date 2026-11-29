@@ -432,6 +432,11 @@ extension View {
 // MARK: - Input fields
 
 struct InputFieldModifier: ViewModifier {
+    private static let fill = Color(nsColor: NSColor(name: NSColor.Name("ykveraInputField")) { appearance in
+        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return NSColor(calibratedWhite: isDark ? 0.32 : 0.86, alpha: 1)
+    })
+
     func body(content: Content) -> some View {
         content
             .textFieldStyle(.plain)
@@ -439,11 +444,11 @@ struct InputFieldModifier: ViewModifier {
             .padding(.vertical, 4)
             .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color(nsColor: .unemphasizedSelectedContentBackgroundColor))
+                    .fill(Self.fill)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.18), lineWidth: 1)
+                    .strokeBorder(Color.primary.opacity(0.20), lineWidth: 1)
             )
     }
 }
@@ -532,8 +537,12 @@ struct MountView: View {
                     }
                     .pickerStyle(.radioGroup)
                     .horizontalRadioGroupLayout()
-                    TextField("PIM", text: $model.pim).inputFieldBackground()
-                    SecureField("Passphrase (optional)", text: $model.passphrase).inputFieldBackground()
+                    LabeledContent("PIM") {
+                        TextField("", text: $model.pim).inputFieldBackground()
+                    }
+                    LabeledContent("Passphrase (optional)") {
+                        SecureField("", text: $model.passphrase).inputFieldBackground()
+                    }
                     Toggle("Read-only", isOn: $model.readonly)
                 }
                 if model.needsNetworkVolumes {
@@ -610,10 +619,14 @@ struct CreateVolumeView: View {
                         Text("Serpent").tag("serpent")
                         Text("Twofish").tag("twofish")
                     }
-                    TextField("Label", text: $model.createLabel).inputFieldBackground()
+                    LabeledContent("Label") {
+                        TextField("", text: $model.createLabel).inputFieldBackground()
+                    }
                     Toggle("Quick format (skip encrypted-zero fill)", isOn: $model.createQuick)
                     Toggle("Container only (no filesystem)", isOn: $model.createNoFormat)
-                    SecureField("Passphrase (optional)", text: $model.createPassphrase).inputFieldBackground()
+                    LabeledContent("Passphrase (optional)") {
+                        SecureField("", text: $model.createPassphrase).inputFieldBackground()
+                    }
                 }
                 if model.needsNetworkVolumes {
                     Section {
@@ -671,8 +684,12 @@ struct ChangePasswordView: View {
                     }
                     .pickerStyle(.radioGroup)
                     .horizontalRadioGroupLayout()
-                    TextField("PIM", text: $model.pim).inputFieldBackground()
-                    SecureField("Current passphrase (if any)", text: $model.changeCurrentPassphrase).inputFieldBackground()
+                    LabeledContent("PIM") {
+                        TextField("", text: $model.pim).inputFieldBackground()
+                    }
+                    LabeledContent("Current passphrase (if any)") {
+                        SecureField("", text: $model.changeCurrentPassphrase).inputFieldBackground()
+                    }
                 }
                 Section {
                     Picker("New passphrase", selection: $model.changeMode) {
@@ -683,10 +700,16 @@ struct ChangePasswordView: View {
                     .pickerStyle(.radioGroup)
                     .disabled(model.selectedVolumeIsMounted)
                     if model.changeMode == .setNew {
-                        SecureField("New passphrase", text: $model.changeNewPassphrase).inputFieldBackground()
-                        SecureField("Repeat new passphrase", text: $model.changeConfirmPassphrase).inputFieldBackground()
+                        LabeledContent("New passphrase") {
+                            SecureField("", text: $model.changeNewPassphrase).inputFieldBackground()
+                        }
+                        LabeledContent("Repeat new passphrase") {
+                            SecureField("", text: $model.changeConfirmPassphrase).inputFieldBackground()
+                        }
                     }
-                    TextField("New PIM (empty = keep)", text: $model.changeNewPIM).inputFieldBackground()
+                    LabeledContent("New PIM (empty = keep)") {
+                        TextField("", text: $model.changeNewPIM).inputFieldBackground()
+                    }
                 }
                 if model.needsNetworkVolumes {
                     Section {
