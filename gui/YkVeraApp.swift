@@ -429,6 +429,31 @@ extension View {
     }
 }
 
+// MARK: - Input fields
+
+struct InputFieldModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .textFieldStyle(.plain)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color(nsColor: .unemphasizedSelectedContentBackgroundColor))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.18), lineWidth: 1)
+            )
+    }
+}
+
+extension View {
+    func inputFieldBackground() -> some View {
+        modifier(InputFieldModifier())
+    }
+}
+
 // MARK: - Sheets
 
 struct SheetHeader: View {
@@ -498,7 +523,7 @@ struct MountView: View {
             Form {
                 Section {
                     HStack {
-                        TextField("File", text: $model.volumePath)
+                        TextField("File", text: $model.volumePath).inputFieldBackground()
                         Button("Choose…") { model.chooseVolume() }
                     }
                     Picker("YubiKey slot", selection: $model.slot) {
@@ -507,8 +532,8 @@ struct MountView: View {
                     }
                     .pickerStyle(.radioGroup)
                     .horizontalRadioGroupLayout()
-                    TextField("PIM", text: $model.pim)
-                    SecureField("Passphrase (optional)", text: $model.passphrase)
+                    TextField("PIM", text: $model.pim).inputFieldBackground()
+                    SecureField("Passphrase (optional)", text: $model.passphrase).inputFieldBackground()
                     Toggle("Read-only", isOn: $model.readonly)
                 }
                 if model.needsNetworkVolumes {
@@ -554,11 +579,11 @@ struct CreateVolumeView: View {
             Form {
                 Section {
                     HStack {
-                        TextField("File", text: $model.createPath)
+                        TextField("File", text: $model.createPath).inputFieldBackground()
                         Button("Choose…") { model.chooseCreatePath() }
                     }
                     HStack {
-                        TextField("Size", text: $model.createSize)
+                        TextField("Size", text: $model.createSize).inputFieldBackground()
                             .frame(width: 90)
                         Picker("Unit", selection: $model.createUnit) {
                             Text("MB").tag("MB")
@@ -566,7 +591,7 @@ struct CreateVolumeView: View {
                         }
                         .labelsHidden()
                         .frame(width: 90)
-                        TextField("PIM", text: $model.pim)
+                        TextField("PIM", text: $model.pim).inputFieldBackground()
                             .frame(width: 90)
                     }
                     Picker("YubiKey slot", selection: $model.slot) {
@@ -585,10 +610,10 @@ struct CreateVolumeView: View {
                         Text("Serpent").tag("serpent")
                         Text("Twofish").tag("twofish")
                     }
-                    TextField("Label", text: $model.createLabel)
+                    TextField("Label", text: $model.createLabel).inputFieldBackground()
                     Toggle("Quick format (skip encrypted-zero fill)", isOn: $model.createQuick)
                     Toggle("Container only (no filesystem)", isOn: $model.createNoFormat)
-                    SecureField("Passphrase (optional)", text: $model.createPassphrase)
+                    SecureField("Passphrase (optional)", text: $model.createPassphrase).inputFieldBackground()
                 }
                 if model.needsNetworkVolumes {
                     Section {
@@ -637,7 +662,7 @@ struct ChangePasswordView: View {
             Form {
                 Section {
                     HStack {
-                        TextField("Volume file", text: $model.volumePath)
+                        TextField("Volume file", text: $model.volumePath).inputFieldBackground()
                         Button("Choose…") { model.chooseVolume() }
                     }
                     Picker("YubiKey slot", selection: $model.slot) {
@@ -646,8 +671,8 @@ struct ChangePasswordView: View {
                     }
                     .pickerStyle(.radioGroup)
                     .horizontalRadioGroupLayout()
-                    TextField("PIM", text: $model.pim)
-                    SecureField("Current passphrase (if any)", text: $model.changeCurrentPassphrase)
+                    TextField("PIM", text: $model.pim).inputFieldBackground()
+                    SecureField("Current passphrase (if any)", text: $model.changeCurrentPassphrase).inputFieldBackground()
                 }
                 Section {
                     Picker("New passphrase", selection: $model.changeMode) {
@@ -658,10 +683,10 @@ struct ChangePasswordView: View {
                     .pickerStyle(.radioGroup)
                     .disabled(model.selectedVolumeIsMounted)
                     if model.changeMode == .setNew {
-                        SecureField("New passphrase", text: $model.changeNewPassphrase)
-                        SecureField("Repeat new passphrase", text: $model.changeConfirmPassphrase)
+                        SecureField("New passphrase", text: $model.changeNewPassphrase).inputFieldBackground()
+                        SecureField("Repeat new passphrase", text: $model.changeConfirmPassphrase).inputFieldBackground()
                     }
-                    TextField("New PIM (empty = keep)", text: $model.changeNewPIM)
+                    TextField("New PIM (empty = keep)", text: $model.changeNewPIM).inputFieldBackground()
                 }
                 if model.needsNetworkVolumes {
                     Section {
