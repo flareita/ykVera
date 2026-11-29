@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 enum BuildInfo {
-    static let version = "0.4.7-slot1"
+    static let version = "0.4.8-slot1"
 }
 
 enum Brand {
@@ -27,61 +27,24 @@ enum MenuLayout {
         guard let mainMenu = NSApplication.shared.mainMenu else { return }
         let aboutSelector = #selector(NSApplication.orderFrontStandardAboutPanel(_:))
 
-        // Move the standard About item from the application menu to Help.
-        var aboutItem: NSMenuItem?
+        // About is declared in the Help command group below. Remove any stale
+        // copy that AppKit may have left in the application menu.
         if let appMenu = mainMenu.items.first?.submenu {
-            if let index = appMenu.items.firstIndex(where: {
-                $0.action == aboutSelector ||
-                    $0.title.localizedCaseInsensitiveContains("about ykv") ||
-                    $0.title.localizedCaseInsensitiveContains("informazioni su ykv")
-            }) {
-                aboutItem = appMenu.items[index]
-                appMenu.removeItem(at: index)
+            for item in appMenu.items where item.action == aboutSelector ||
+                item.title.localizedCaseInsensitiveContains("about ykv") ||
+                item.title.localizedCaseInsensitiveContains("informazioni su ykv") {
+                appMenu.removeItem(item)
             }
         }
 
-        var helpMenu: NSMenu?
+        // The default "ykVera Help" entry points at a help book we do not ship.
         if let help = mainMenu.items.first(where: {
             $0.title == "Help" || $0.title == "Aiuto"
-        }) {
-            helpMenu = help.submenu
-        }
-        if helpMenu == nil {
-            let item = NSMenuItem(title: "Help", action: nil, keyEquivalent: "")
-            let menu = NSMenu(title: "Help")
-            item.submenu = menu
-            mainMenu.addItem(item)
-            helpMenu = menu
-        }
-
-        if let helpMenu {
-            // The default "ykVera Help" entry points at a help book we do not ship.
+        }), let helpMenu = help.submenu {
             for item in helpMenu.items where item.title.localizedCaseInsensitiveContains("ykvera") &&
                 (item.title.localizedCaseInsensitiveContains("help") ||
                     item.title.localizedCaseInsensitiveContains("aiuto")) {
                 helpMenu.removeItem(item)
-            }
-            while let first = helpMenu.items.first, first.isSeparatorItem {
-                helpMenu.removeItem(at: 0)
-            }
-            let hasAbout = helpMenu.items.contains {
-                $0.action == aboutSelector ||
-                    $0.title.localizedCaseInsensitiveContains("about ykv") ||
-                    $0.title.localizedCaseInsensitiveContains("informazioni su ykv")
-            }
-            if !hasAbout {
-                let item = aboutItem ?? NSMenuItem(
-                    title: "About ykVera",
-                    action: aboutSelector,
-                    keyEquivalent: ""
-                )
-                if item.target == nil {
-                    item.target = NSApplication.shared
-                }
-                helpMenu.insertItem(item, at: 0)
-                if helpMenu.items.count > 1 {
-                    helpMenu.insertItem(.separator(), at: 1)
-                }
             }
         }
 
@@ -106,6 +69,12 @@ struct YkVeraApp: App {
         .windowResizability(.contentSize)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            CommandGroup(replacing: .appInfo) {}
+            CommandGroup(replacing: .help) {
+                Button("About ykVera") {
+                    NSApplication.shared.orderFrontStandardAboutPanel(nil)
+                }
+            }
             CommandGroup(after: .appInfo) {
                 Button("Restart ykVera") { model.restartApp() }
                     .keyboardShortcut("r", modifiers: [.command, .shift])
