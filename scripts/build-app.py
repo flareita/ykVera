@@ -200,8 +200,11 @@ def main() -> int:
     shutil.copy2(ROOT / "THIRD_PARTY_NOTICES.md", RESOURCES / "THIRD_PARTY_NOTICES.md")
 
     if not args.no_sign:
-        run(["codesign", "--force", "--sign", identity, str(MACOS / "ykvera-helper")])
-        run(["codesign", "--force", "--sign", identity, str(APP)])
+        if identity != "-":
+            print("If macOS asks whether codesign may use the key, choose Always Allow (not Allow).")
+        # Sign the helper and the app in one codesign process: it asks for the
+        # key once, and the app seal is computed after the helper is final.
+        run(["codesign", "--force", "--sign", identity, str(MACOS / "ykvera-helper"), str(APP)])
         run(["codesign", "--verify", "--deep", "--strict", str(APP)])
 
     print(f"Built {APP}")

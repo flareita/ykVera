@@ -4,14 +4,14 @@ A small native macOS front end for ykvera. The app talks to the YubiKey over IOK
 
 ## Requirements
 
-- macOS. FUSE-T is bundled with the helper: it is linked statically and its mount program is installed under `~/.fuse-t` on first use. Create and mount need it; show password and change password do not.
+- macOS. FUSE-T is bundled with the helper: it is linked statically and its mount program is installed under `~/.fuse-t` on first use. Create and mount need it; change password does not.
 - A YubiKey with an HMAC-SHA1 secret in slot 1 or 2.
 
 ## What it does
 
-- A dashboard with the status, the mounted volumes, a log and the action buttons.
-- **Create…**, **Mount**, **Change password…** and **Show password…** open sheets with the fields for that operation. Create, Mount and Change password close when they succeed. Show password stays open so you can copy the password.
-- **Copy** puts the recovery password on the clipboard, marked as concealed so that clipboard managers which follow the convention do not keep it. The clipboard is cleared after 60 seconds, unless something else was copied in the meantime.
+- A dashboard with the status, the mounted volumes, a log and one row of action buttons: **Create…**, **Mount**, **Change password…** and **Permissions…**.
+- The three operation buttons open sheets with their fields and close when they succeed. A small circular-arrow button next to **Quit** refreshes the mounted-volume list; the app also refreshes automatically.
+- Refreshes are silent and the log pane has a fixed height with internal scrolling, so new lines do not resize the window.
 - Passphrases are typed into secure fields and are not written to disk.
 - Create defaults to exFAT, because a bare APFS container may not mount.
 - Slot 1 is the default; slot 2 can be selected.
@@ -46,7 +46,9 @@ Request:
 {"action":"mount","file":"/Users/me/vault.hc","slot":1,"pim":0,"passphrase":"..."}
 ```
 
-Actions: `mount`, `unmount`, `list`, `create`, `show-password`, `change-password`.
+Actions: `mount`, `unmount`, `list`, `create`, `change-password`.
+
+`show-password` is deliberately not part of the GUI protocol. Use the CLI in a terminal; it requires an interactive terminal and a typed confirmation.
 
 Events:
 

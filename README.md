@@ -2,7 +2,7 @@
 
 ykvera creates and mounts VeraCrypt volumes that are unlocked with a YubiKey (HMAC-SHA1 challenge-response) instead of a typed password.
 
-The volumes are ordinary VeraCrypt volumes. To open one without ykvera, use stock VeraCrypt with the password that `show-password` prints (see [Recovery](#recovery)). ykvera runs on macOS. For daily use, the companion app `ykVera.app` is the easiest way in (see [The macOS app](#the-macos-app)).
+The volumes are ordinary VeraCrypt volumes. To open one without ykvera, use stock VeraCrypt with the password printed by the CLI-only `ykvera show-password` command (see [Recovery](#recovery)). ykvera runs on macOS. For daily use, the companion app `ykVera.app` is the easiest way in (see [The macOS app](#the-macos-app)).
 
 ## Scope
 
@@ -41,7 +41,7 @@ FUSE-T (bundled, static): private dir/volume.img ◄─┘  (decrypted, raw)
 To run ykvera, the CLI or the app:
 
 - macOS.
-- **FUSE-T** is bundled with ykvera: it is linked statically and its mount program is installed under `~/.fuse-t` on first use, so there is nothing to install separately and no macFUSE kernel extension. `show-password`, `change-password`, `list`, `bench` and `create -no-format` work without mounting. FUSE-T's default NFS backend may ask for access to network volumes; `YKVERA_FUSE_OPTS="-o backend=smb"` selects the SMB backend instead.
+- **FUSE-T** is bundled with ykvera: it is linked statically and its mount program is installed under `~/.fuse-t` on first use, so there is nothing to install separately and no macFUSE kernel extension. `show-password` (CLI only), `change-password`, `list`, `bench` and `create -no-format` work without mounting. FUSE-T's default NFS backend may ask for access to network volumes; `YKVERA_FUSE_OPTS="-o backend=smb"` selects the SMB backend instead.
 - A YubiKey with the OTP application enabled and an HMAC-SHA1 secret in slot 1 or 2.
 
 To build from source you also need:
@@ -56,7 +56,7 @@ hidapi is bundled through `github.com/sstallion/go-hid`, so there is nothing to 
 
 macOS grants these per user account and separately to each app:
 
-- **Input Monitoring**: needed to talk to the YubiKey over HID. Grant it to `ykVera.app`. If you grant it to a terminal instead, programs started from that terminal inherit it, including the ability to read the keyboard.
+- **Input Monitoring**: needed to talk to the YubiKey over HID. Grant it to `ykVera.app`. The CLI-only `show-password` recovery command needs it on the terminal instead; grant it to the terminal only while you use that command. Programs started from that terminal inherit it, including the ability to read the keyboard.
 - **Files and Folders → Network Volumes**: needed by FUSE-T's NFS backend. Without it, `hdiutil` fails with "operation not permitted".
 - **Local Network**: only with the SMB backend.
 
@@ -132,7 +132,8 @@ bash scripts/make-signing-cert.sh
 - The script creates a self-signed "ykVera Self Signed" identity in `~/Library/Keychains/ykvera-signing.keychain-db`. You choose the keychain password in a dialog. It is stored nowhere else, so keep it in a password manager.
 - The script does nothing if that keychain already exists. A new certificate changes the designated requirement, and macOS forgets the permissions.
 - When the keychain exists, `build-app.py` uses the identity and stops if it is missing. `--identity -` signs ad-hoc on purpose.
-- The first build asks macOS whether `codesign` may use the key. Choose **Always Allow**.
+- The first build asks macOS whether `codesign` may use the key. Choose **Always Allow**, not **Allow**. The helper and the app are signed in one `codesign` call, so the key is requested once; the two "replacing existing signature" lines are normal.
+- If `codesign` asks on every build, the **Always Allow** grant did not stick. Open Keychain Access → `ykvera-signing` → Keys → the ykVera key → Get Info → Access Control and add `/usr/bin/codesign`, or repeat the first build and choose **Always Allow**.
 - The keychain locks when the Mac sleeps and after six hours. The next build then asks for its password.
 
 To check that the signature is stable, the designated requirement must name the same certificate after every build:
@@ -167,11 +168,13 @@ To change the touch setting later, reprogram the slot with the same secret. A di
 ```sh
 ykvera create -size 20G -fs exfat -label Vault ~/vault.hc   # touch the key when asked
 ykvera mount ~/vault.hc                                     # → /Volumes/Vault
-ykvera show-password ~/vault.hc                             # print the recovery password
+ykvera show-password ~/vault.hc                             # CLI only; type REVEAL, then touch
 ykvera change-password ~/vault.hc                           # new passphrase or PIM, new salt
 ykvera list
 ykvera unmount ~/vault.hc                                   # or /Volumes/Vault, or /dev/diskN
 ```
+
+`show-password` is deliberately not in the app. It refuses to run without an interactive terminal, will not write the password to a pipe or file, and asks you to type `REVEAL` before it touches the YubiKey. The recovery password is printed to the terminal; clear the scrollback when you are done.
 
 Aliases: `passwd` and `change` for `change-password`, `password` and `display-password` for `show-password`, `umount` and `dismount` for `unmount`, `ls` for `list`.
 
@@ -214,9 +217,9 @@ Do not change the password with stock VeraCrypt: it picks its own salt, and the 
 
 To move a volume to another YubiKey with a different secret:
 
-1. With the old key connected, run `ykvera show-password vol.hc` and keep the printed password.
+1. With the old key connected, run `ykvera show-password vol.hc` in Terminal (add `-passphrase` if the volume has one), type `REVEAL`, touch the key, and copy the printed password into a password manager.
 2. Program the new key.
-3. With the new key connected, run `printf '%s\n' "$OLD_PASSWORD" | ykvera change-password -old-password-stdin vol.hc`.
+3. With the new key connected, run `read -s OLD_PASSWORD` and paste the recovery password (it is not echoed), then `printf '%s\n' "$OLD_PASSWORD" | ykvera change-password -old-password-stdin vol.hc`, and finally `unset OLD_PASSWORD`.
 
 ## Adopting an existing volume
 
@@ -230,9 +233,9 @@ From then on, `ykvera mount ~/old.hc` unlocks it with the YubiKey. If the volume
 
 ## Recovery
 
-`ykvera show-password vol.hc` prints the 40-character password, and asks for the passphrase if the volume has one. Type it into stock VeraCrypt, with the PIM if you set one, to open the volume without ykvera. You still need the YubiKey to compute the password, unless you saved the password or the HMAC secret offline.
+`ykvera show-password vol.hc` prints the 40-character password. Add `-passphrase` if the volume has a passphrase; the command prompts for it. Type the password into stock VeraCrypt, with the PIM if you set one, to open the volume without ykvera. You still need the YubiKey to compute the password, unless you saved the password or the HMAC secret offline.
 
-The app's **Copy** button clears the clipboard after 60 seconds, unless something else was copied in the meantime.
+The command is deliberately CLI-only and asks for an explicit `REVEAL` confirmation before it touches the YubiKey. The app has no button for it: a stray click should not be able to turn the YubiKey into an optional extra. The password is printed to the terminal and may stay in the scrollback, so clear it when you are done and do not redirect the output to a file.
 
 ## Benchmark
 
@@ -241,6 +244,7 @@ The app's **Copy** button clears the clipboard after 60 seconds, unless somethin
 ## Security notes
 
 - The YubiKey secret protects a volume like a password: anyone with the secret and the volume file can open it. Keep a backup key, and keep the secret offline.
+- The password printed by `show-password` is equivalent to the YubiKey for opening the volume. Treat it like the key itself, and keep it offline.
 - Use `--touch` (see [YubiKey setup](#yubikey-setup)).
 - A mounted volume stays mounted until you unmount it. There is no automatic unmount on sleep or screen lock yet.
 - XTS does not authenticate data. Someone with write access to the volume file can move or copy sectors without being detected. VeraCrypt has the same property.

@@ -54,7 +54,6 @@ struct HelperEvent: Decodable {
     let challenge: String?
     let ok: Bool?
     let error: String?
-    let password: String?
     let state: GuiVolume?
     let volumes: [GuiVolume]?
 }

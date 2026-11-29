@@ -32,7 +32,7 @@ Usage:
   ykvera unmount         [-force] FILE|MOUNTPOINT|DEV
   ykvera list                           show mounted volumes
   ykvera change-password [flags] FILE   change password/PIM, or adopt an existing volume
-  ykvera show-password   [flags] FILE   print the VeraCrypt password (recovery with stock VeraCrypt)
+  ykvera show-password   [flags] FILE   print the recovery password (interactive terminal only)
   ykvera bench                          measure cipher speed on this machine
 
 Aliases:
@@ -603,12 +603,23 @@ func cmdList() error {
 
 func cmdPassword(args []string) error {
 	fs := flag.NewFlagSet("show-password", flag.ExitOnError)
+	fs.Usage = func() {
+		fmt.Fprintln(fs.Output(), "Usage: ykvera show-password [flags] FILE")
+		fmt.Fprintln(fs.Output(), "Print the recovery password. Requires an interactive terminal and a typed REVEAL confirmation.")
+		fs.PrintDefaults()
+	}
 	var k keyFlags
 	k.register(fs)
 	pos := parseInterspersed(fs, args)
 	if len(pos) != 1 {
 		fs.Usage()
 		return errors.New("need exactly one FILE")
+	}
+	if err := requireInteractiveTerminal(); err != nil {
+		return err
+	}
+	if err := confirmReveal(os.Stdin, os.Stderr, pos[0]); err != nil {
+		return err
 	}
 	pw, err := volumePassword(pos[0], k)
 	if err != nil {
@@ -617,6 +628,37 @@ func cmdPassword(args []string) error {
 	defer clear(pw)
 	fmt.Fprintln(os.Stderr, "VeraCrypt password for this volume (anyone with it can open the volume):")
 	fmt.Println(string(pw))
+	fmt.Fprintln(os.Stderr, "Clear the terminal scrollback when you are done.")
+	return nil
+}
+
+// requireInteractiveTerminal keeps the recovery password out of pipes, files
+// and scripts. show-password is a break-glass command, not an automation API.
+func requireInteractiveTerminal() error {
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		return errors.New("show-password needs an interactive terminal: run it directly in Terminal")
+	}
+	if !term.IsTerminal(int(os.Stdout.Fd())) {
+		return errors.New("show-password refuses to write the password to a pipe or file: run it directly in Terminal")
+	}
+	return nil
+}
+
+// confirmReveal requires an explicit typed confirmation before the YubiKey is
+// touched. It is separate from cmdPassword so the warning and the exact
+// accepted answer are testable.
+func confirmReveal(r io.Reader, w io.Writer, path string) error {
+	fmt.Fprintf(w, "WARNING: this prints the VeraCrypt password for:\n  %s\n\n"+
+		"Anyone who sees it can open the volume without the YubiKey.\n"+
+		"It will be shown on this terminal and may remain in the scrollback.\n\n"+
+		"Type REVEAL to continue, or anything else to cancel: ", path)
+	line, err := bufio.NewReader(r).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	if strings.TrimSpace(line) != "REVEAL" {
+		return errors.New("cancelled: the password was not shown")
+	}
 	return nil
 }
 

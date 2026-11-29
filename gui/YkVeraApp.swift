@@ -95,7 +95,7 @@ struct ContentView: View {
                 permissionBanner
             }
             statusCard
-            actionGrid
+            actionRow
             mountedCard
             logCard
             footer
@@ -119,9 +119,6 @@ struct ContentView: View {
         }
         .sheet(isPresented: $model.showChange) {
             ChangePasswordView(model: model)
-        }
-        .sheet(isPresented: $model.showPassword) {
-            PasswordView(model: model)
         }
         .sheet(isPresented: $model.showPermissions) {
             PermissionsView(model: model)
@@ -219,13 +216,11 @@ struct ContentView: View {
 
     // MARK: Actions
 
-    private var actionGrid: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+    private var actionRow: some View {
+        HStack(spacing: 8) {
             DashboardButton("Create…", systemImage: "plus.circle") { model.openCreate() }
             DashboardButton("Mount", systemImage: "externaldrive.badge.plus", prominent: true) { model.openMount() }
-            DashboardButton("Show password…", systemImage: "eye") { model.openShowPassword() }
             DashboardButton("Change password…", systemImage: "key") { model.openChangePassword() }
-            DashboardButton("Refresh", systemImage: "arrow.clockwise") { model.refresh() }
             DashboardButton("Permissions…", systemImage: "lock.shield") { model.openPermissions() }
         }
         .disabled(model.busy)
@@ -320,14 +315,21 @@ struct ContentView: View {
         return count == 0 ? "" : "\(count) lines"
     }
 
-    private var logHeight: CGFloat {
-        let lines = model.logText.split(separator: "\n").count
-        return min(178, max(48, CGFloat(lines) * 18 + 20))
-    }
+    // Fixed so new log lines scroll inside the pane instead of resizing the window.
+    private let logHeight: CGFloat = 160
 
     private var footer: some View {
-        HStack {
+        HStack(spacing: 12) {
             Spacer()
+            Button {
+                model.refresh()
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 14, weight: .semibold))
+            }
+            .buttonStyle(.borderless)
+            .help("Refresh mounted volumes")
+            .disabled(model.busy)
             Button("Quit") { NSApplication.shared.terminate(nil) }
         }
     }
@@ -695,77 +697,6 @@ struct ChangePasswordView: View {
         .font(.system(size: 15))
         .padding(20)
         .frame(width: 580)
-    }
-}
-
-struct PasswordView: View {
-    @ObservedObject var model: AppModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            SheetHeader(icon: "eye", title: model.passwordReady ? "VeraCrypt password" : "Show password")
-
-            if model.passwordReady {
-                Text("Anyone with this password can open the volume.")
-                    .font(.system(size: 14))
-                    .foregroundStyle(.secondary)
-                ScrollView(.horizontal) {
-                    Text(model.password)
-                        .font(.system(size: 22, design: .monospaced))
-                        .textSelection(.enabled)
-                        .padding(10)
-                }
-                .frame(height: 58)
-                .background(Color(nsColor: .textBackgroundColor))
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                HStack {
-                    Button("Copy") { model.copyPassword() }
-                    Spacer()
-                    Button("Close") {
-                        model.password = ""
-                        model.passwordReady = false
-                        model.showPassword = false
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.orange)
-                    .keyboardShortcut(.defaultAction)
-                }
-            } else {
-                Form {
-                    Section {
-                        HStack {
-                            TextField("Volume file", text: $model.volumePath)
-                            Button("Choose…") { model.chooseVolume() }
-                        }
-                        Picker("YubiKey slot", selection: $model.slot) {
-                            Text("Slot 1").tag(1)
-                            Text("Slot 2").tag(2)
-                        }
-                        .pickerStyle(.radioGroup)
-                        .horizontalRadioGroupLayout()
-                        TextField("PIM", text: $model.pim)
-                        SecureField("Passphrase (optional)", text: $model.passphrase)
-                    }
-                }
-                .formStyle(.grouped)
-
-                OperationStatus(model: model)
-
-                HStack {
-                    Spacer()
-                    Button("Cancel") { model.showPassword = false }
-                        .disabled(model.busy)
-                    Button("Show") { model.fetchPassword() }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.orange)
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(model.busy || model.volumePath.isEmpty)
-                }
-            }
-        }
-        .font(.system(size: 15))
-        .padding(20)
-        .frame(width: 560)
     }
 }
 

@@ -83,11 +83,6 @@ final class AppModel: ObservableObject {
     @Published var changeConfirmPassphrase = ""
     @Published var changeNewPIM = ""
 
-    // Show-password sheet
-    @Published var showPassword = false
-    @Published var passwordReady = false
-    @Published var password = ""
-
     private var runner: HelperRunner?
     private var refreshTask: Task<Void, Never>?
     private var activeObserver: NSObjectProtocol?
@@ -169,7 +164,7 @@ final class AppModel: ObservableObject {
         inputMonitoring = YubiKeyHID.inputMonitoringGranted()
         guard inputMonitoring else {
             status = "Input Monitoring is required for the YubiKey. Grant it in Settings, then Recheck."
-            if !showMount && !showCreate && !showChange && !showPassword {
+            if !showMount && !showCreate && !showChange {
                 showPermissions = true
             }
             return false
@@ -275,14 +270,6 @@ final class AppModel: ObservableObject {
         showMount = true
     }
 
-    func openShowPassword() {
-        guard requireInputMonitoring() else { return }
-        errorMessage = nil
-        passwordReady = false
-        password = ""
-        showPassword = true
-    }
-
     func openCreate() {
         guard requireInputMonitoring() else { return }
         errorMessage = nil
@@ -340,49 +327,10 @@ final class AppModel: ObservableObject {
     }
 
     func refresh() {
-        guard !busy else { return }
-        run(GuiRequest(action: "list", slot: slot, pim: 0)) { [weak self] event in
-            self?.volumes = event.volumes ?? []
-        }
-    }
-
-    func fetchPassword() {
-        guard requireInputMonitoring() else { return }
-        guard !volumePath.isEmpty else {
-            fail("Choose a volume first.")
-            return
-        }
-        guard let pimValue = parsePIM() else { return }
-        let request = GuiRequest(
-            action: "show-password",
-            file: volumePath,
-            slot: slot,
-            pim: pimValue,
-            passphrase: optional(passphrase)
-        )
-        run(request) { [weak self] event in
-            guard let self else { return }
-            self.password = event.password ?? ""
-            self.passwordReady = true
-            self.status = "Password retrieved."
-        }
-    }
-
-    func copyPassword() {
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(password, forType: .string)
-        // Marks the value as secret, so clipboard managers do not keep it in their history.
-        pasteboard.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
-        pasteboard.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))
-        let copied = pasteboard.changeCount
-        status = "Password copied. The clipboard is cleared in 60 seconds."
-        DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
-            // Leave the clipboard alone if something else was copied in the meantime.
-            if NSPasteboard.general.changeCount == copied {
-                NSPasteboard.general.clearContents()
-            }
-        }
+        // A refresh is housekeeping, not an operation: keep it out of the log
+        // and out of the busy/status UI. Otherwise every click adds "list"
+        // lines and makes the log pane grow.
+        refreshQuietly()
     }
 
     func createVolume() {
@@ -590,7 +538,6 @@ final class AppModel: ObservableObject {
         case "mount": return "Mounting…"
         case "unmount": return "Unmounting…"
         case "create": return "Creating…"
-        case "show-password": return "Reading the password…"
         case "change-password": return "Changing the password…"
         case "list": return nil
         default: return "Working…"
@@ -630,7 +577,7 @@ final class AppModel: ObservableObject {
             lower.contains("permission") ||
             lower.contains("permesso") {
             needsNetworkVolumes = true
-            if !showMount && !showCreate && !showChange && !showPassword {
+            if !showMount && !showCreate && !showChange {
                 showPermissions = true
             }
         }

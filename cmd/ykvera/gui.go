@@ -57,11 +57,10 @@ type guiEvent struct {
 }
 
 type guiResponse struct {
-	OK       bool           `json:"ok"`
-	Error    string         `json:"error,omitempty"`
-	Password string         `json:"password,omitempty"`
-	State    *mount.State   `json:"state,omitempty"`
-	Volumes  []*mount.State `json:"volumes,omitempty"`
+	OK      bool           `json:"ok"`
+	Error   string         `json:"error,omitempty"`
+	State   *mount.State   `json:"state,omitempty"`
+	Volumes []*mount.State `json:"volumes,omitempty"`
 }
 
 type guiProtocol struct {
@@ -258,17 +257,7 @@ func runGUIAction(req guiRequest, proto *guiProtocol, q *phraseQueue) (guiRespon
 		return guiResponse{OK: true}, nil
 
 	case "show-password":
-		k := keyFlags{slot: req.Slot, pim: req.PIM}
-		if req.Passphrase != "" {
-			k.passphrase = optionalValue{value: "true", set: true}
-			q.add(req.Passphrase)
-		}
-		pw, err := volumePassword(req.File, k)
-		if err != nil {
-			return guiResponse{}, err
-		}
-		defer clear(pw)
-		return guiResponse{OK: true, Password: string(pw)}, nil
+		return guiResponse{}, errors.New("show-password is only available from the command line")
 
 	case "change-password":
 		if req.NewPassphrase != "" && req.RemovePassphrase {

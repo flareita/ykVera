@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"flag"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"ykvera/internal/vc"
@@ -329,5 +331,35 @@ func TestCanonicalCommand(t *testing.T) {
 		if got := canonicalCommand(tt.in); got != tt.want {
 			t.Errorf("canonicalCommand(%q) = %q, want %q", tt.in, got, tt.want)
 		}
+	}
+}
+
+func TestConfirmReveal(t *testing.T) {
+	tests := []struct {
+		name    string
+		input   string
+		wantErr bool
+	}{
+		{"exact", "REVEAL\n", false},
+		{"surrounding spaces", "  REVEAL  \n", false},
+		{"end of input", "REVEAL", false},
+		{"lowercase", "reveal\n", true},
+		{"empty", "\n", true},
+		{"extra text", "REVEAL now\n", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var out bytes.Buffer
+			err := confirmReveal(strings.NewReader(tt.input), &out, "/tmp/vault.hc")
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("confirmReveal() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if !strings.Contains(out.String(), "Type REVEAL") {
+				t.Fatalf("warning does not ask for REVEAL: %q", out.String())
+			}
+			if !strings.Contains(out.String(), "/tmp/vault.hc") {
+				t.Fatalf("warning does not name the volume: %q", out.String())
+			}
+		})
 	}
 }

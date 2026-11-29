@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -49,37 +48,26 @@ func guiLines(t *testing.T, out string) []map[string]any {
 	return lines
 }
 
-func TestGUIShowPassword(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "vault.hc")
-	writeTestVolume(t, path, "pin", 1)
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	salt := raw[:64]
-	response := base64.StdEncoding.EncodeToString(fakeYubiKeyResponse(salt))
-
-	req := guiRequest{Action: "show-password", File: path, Slot: 1, PIM: 1, Passphrase: "pin"}
+func TestGUIShowPasswordUnavailable(t *testing.T) {
+	req := guiRequest{Action: "show-password", File: "/nonexistent/vault.hc", Slot: 1, PIM: 1}
 	var out bytes.Buffer
-	if err := runGUI(strings.NewReader(guiInput(t, req, []string{response})), &out); err != nil {
+	if err := runGUI(strings.NewReader(guiInput(t, req, nil)), &out); err != nil {
 		t.Fatal(err)
 	}
 
 	lines := guiLines(t, out.String())
-	if len(lines) != 2 {
-		t.Fatalf("got %d lines, want hid + response: %v", len(lines), lines)
+	if len(lines) != 1 {
+		t.Fatalf("got %d lines, want one response: %v", len(lines), lines)
 	}
-	if lines[0]["event"] != "hid" {
-		t.Fatalf("first event = %v, want hid", lines[0])
+	if lines[0]["ok"] != false {
+		t.Fatalf("response = %v, want a refusal", lines[0])
 	}
-	if want := base64.StdEncoding.EncodeToString(salt); lines[0]["challenge"] != want {
-		t.Fatalf("challenge = %v, want %s", lines[0]["challenge"], want)
+	message, _ := lines[0]["error"].(string)
+	if !strings.Contains(message, "command line") {
+		t.Fatalf("error = %q, want a command-line-only message", message)
 	}
-	if lines[1]["ok"] != true {
-		t.Fatalf("response = %v, want ok", lines[1])
-	}
-	if want := string(fakePassword(salt, "pin")); lines[1]["password"] != want {
-		t.Fatalf("password = %v, want %s", lines[1]["password"], want)
+	if _, ok := lines[0]["password"]; ok {
+		t.Fatalf("response leaked a password: %v", lines[0])
 	}
 }
 
