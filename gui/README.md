@@ -21,8 +21,11 @@ A small native macOS front end for ykvera. The app talks to the YubiKey over IOK
 
 ```sh
 python3 scripts/build-app.py          # builds dist/ykVera.app
+bash scripts/build-dmg.sh             # builds dist/ykVera-<version>.dmg
 open dist/ykVera.app
 ```
+
+The DMG contains `ykVera.app` and an `Applications` link, ready for the usual drag-to-Applications install.
 
 - Without a maintainer keychain, the app is signed ad-hoc: no keychain and no password are needed. macOS asks for Input Monitoring and Network Volumes again after every rebuild.
 - Maintainers keep a stable identity with `scripts/make-signing-cert.sh`. See the [main README](../README.md#for-maintainers).

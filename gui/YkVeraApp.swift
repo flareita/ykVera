@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 enum BuildInfo {
-    static let version = "0.4.8-slot1"
+    static let version = "1.0.0"
 }
 
 enum Brand {
@@ -104,6 +104,7 @@ struct ContentView: View {
         .padding(.bottom, 6)
         .frame(width: 700, alignment: .topLeading)
         .background(Color(nsColor: .windowBackgroundColor))
+        .background(WindowTopAnchor())
         .font(.system(size: 15))
         .onAppear { model.onAppear() }
         .onChange(of: scenePhase) { phase in
@@ -133,9 +134,14 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("ykVera")
                     .font(.system(size: 28, weight: .bold))
-                Text("YubiKey volumes")
-                    .font(.system(size: 14))
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(model.yubiKeyPresent ? Color.green : Color.red)
+                        .frame(width: 7, height: 7)
+                    Text(model.yubiKeyPresent ? "YubiKey found" : "YubiKey not found")
+                        .font(.system(size: 14))
+                        .foregroundStyle(.secondary)
+                }
             }
             Spacer()
             Text("Build \(BuildInfo.version)")
@@ -833,5 +839,107 @@ struct PermissionWarning: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.orange.opacity(0.12))
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+}
+
+// MARK: - Window anchoring
+
+/// Keeps the top edge of the window fixed when SwiftUI resizes it because the
+/// Log disclosure opens or closes. Without this, AppKit keeps the bottom edge
+/// and the dashboard appears to slide down.
+struct WindowTopAnchor: NSViewRepresentable {
+    final class Coordinator {
+        private weak var window: NSWindow?
+        private var lastTop: CGFloat = 0
+        private var adjusting = false
+        private var resizeObserver: NSObjectProtocol?
+        private var moveObserver: NSObjectProtocol?
+
+        func attach(to window: NSWindow?) {
+            guard let window, self.window !== window else { return }
+            detach()
+            self.window = window
+            lastTop = window.frame.maxY
+            resizeObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.didResizeNotification,
+                object: window,
+                queue: .main
+            ) { [weak self] note in
+                self?.windowDidResize(note)
+            }
+            moveObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.didMoveNotification,
+                object: window,
+                queue: .main
+            ) { [weak self] note in
+                self?.windowDidMove(note)
+            }
+        }
+
+        private func detach() {
+            if let resizeObserver {
+                NotificationCenter.default.removeObserver(resizeObserver)
+            }
+            if let moveObserver {
+                NotificationCenter.default.removeObserver(moveObserver)
+            }
+            resizeObserver = nil
+            moveObserver = nil
+            window = nil
+        }
+
+        private func windowDidResize(_ note: Notification) {
+            guard !adjusting, let window = note.object as? NSWindow else { return }
+            guard !window.styleMask.contains(.fullScreen) else {
+                lastTop = window.frame.maxY
+                return
+            }
+            let top = window.frame.maxY
+            guard abs(top - lastTop) > 0.5 else {
+                lastTop = top
+                return
+            }
+            adjusting = true
+            var frame = window.frame
+            frame.origin.y += lastTop - top
+            window.setFrame(frame, display: true)
+            adjusting = false
+            lastTop = window.frame.maxY
+        }
+
+        private func windowDidMove(_ note: Notification) {
+            guard !adjusting, let window = note.object as? NSWindow else { return }
+            lastTop = window.frame.maxY
+        }
+
+        deinit {
+            detach()
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        let coordinator = context.coordinator
+        DispatchQueue.main.async {
+            if let window = view.window {
+                coordinator.attach(to: window)
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                    coordinator.attach(to: view.window)
+                }
+            }
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        let coordinator = context.coordinator
+        DispatchQueue.main.async {
+            coordinator.attach(to: nsView.window)
+        }
     }
 }

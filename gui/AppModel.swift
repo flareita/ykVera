@@ -60,6 +60,7 @@ final class AppModel: ObservableObject {
     // Permissions
     @Published var inputMonitoring = YubiKeyHID.inputMonitoringGranted()
     @Published var needsNetworkVolumes = false
+    @Published var yubiKeyPresent = false
 
     // Sheets
     @Published var showMount = false
@@ -86,6 +87,7 @@ final class AppModel: ObservableObject {
     private var runner: HelperRunner?
     private var refreshTask: Task<Void, Never>?
     private var activeObserver: NSObjectProtocol?
+    private var presenceCheckInFlight = false
     private let logURL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Logs/ykVera.log")
 
@@ -148,8 +150,24 @@ final class AppModel: ObservableObject {
 
     func refreshQuietly() {
         guard !busy else { return }
+        updateYubiKeyPresence()
         run(GuiRequest(action: "list", slot: slot, pim: 0), quiet: true) { [weak self] event in
             self?.volumes = event.volumes ?? []
+        }
+    }
+
+    /// Runs on the same 2.5 s cadence as the volume list. The HID enumeration
+    /// happens off the main thread so it cannot make the dashboard stutter.
+    private func updateYubiKeyPresence() {
+        guard !presenceCheckInFlight else { return }
+        presenceCheckInFlight = true
+        DispatchQueue.global(qos: .utility).async {
+            let present = YubiKeyHID.isPresent()
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.yubiKeyPresent = present
+                self.presenceCheckInFlight = false
+            }
         }
     }
 

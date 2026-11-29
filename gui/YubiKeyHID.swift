@@ -75,6 +75,45 @@ final class YubiKeyHID {
         _ = IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)
     }
 
+    /// Lightweight presence check for the dashboard poll. It only enumerates
+    /// the YubiKey's OTP HID interface; it does not open the device or send a
+    /// challenge, so it cannot trigger a touch request.
+    static func isPresent() -> Bool {
+        guard inputMonitoringGranted() else { return false }
+
+        let mgr = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
+        let matching: [String: Any] = [kIOHIDVendorIDKey as String: 0x1050]
+        IOHIDManagerSetDeviceMatching(mgr, matching as CFDictionary)
+        guard let runLoop = CFRunLoopGetCurrent() else {
+            IOHIDManagerClose(mgr, IOOptionBits(kIOHIDOptionsTypeNone))
+            return false
+        }
+        IOHIDManagerScheduleWithRunLoop(mgr, runLoop, CFRunLoopMode.defaultMode.rawValue)
+        let openResult = IOHIDManagerOpen(mgr, IOOptionBits(kIOHIDOptionsTypeNone))
+        if openResult != kIOReturnSuccess {
+            IOHIDManagerUnscheduleFromRunLoop(mgr, runLoop, CFRunLoopMode.defaultMode.rawValue)
+            IOHIDManagerClose(mgr, IOOptionBits(kIOHIDOptionsTypeNone))
+            return false
+        }
+        CFRunLoopRunInMode(CFRunLoopMode.defaultMode, 0.1, true)
+
+        var count = 0
+        if let set = IOHIDManagerCopyDevices(mgr) {
+            let devices = (set as NSSet).allObjects as? [IOHIDDevice] ?? []
+            for dev in devices {
+                let page = (IOHIDDeviceGetProperty(dev, kIOHIDPrimaryUsagePageKey as CFString) as? NSNumber)?.intValue
+                let usage = (IOHIDDeviceGetProperty(dev, kIOHIDPrimaryUsageKey as CFString) as? NSNumber)?.intValue
+                if page == 0x01 && usage == 0x06 {
+                    count += 1
+                }
+            }
+        }
+
+        IOHIDManagerUnscheduleFromRunLoop(mgr, runLoop, CFRunLoopMode.defaultMode.rawValue)
+        IOHIDManagerClose(mgr, IOOptionBits(kIOHIDOptionsTypeNone))
+        return count == 1
+    }
+
     deinit {
         close()
     }

@@ -82,8 +82,11 @@ python3 scripts/build.py              # --bench also runs the benchmark, --help 
 
 ```sh
 python3 scripts/build-app.py          # builds dist/ykVera.app
+bash scripts/build-dmg.sh             # builds dist/ykVera-<version>.dmg
 open dist/ykVera.app
 ```
+
+The DMG contains `ykVera.app` and an `Applications` link: open it, then drag the app to Applications. Build and sign the app first; the DMG copies that exact bundle.
 
 Without a maintainer keychain, the build signs the app ad-hoc. That needs no keychain and no password, but:
 
