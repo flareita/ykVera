@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package winformat
 
 import (
 	"fmt"
@@ -11,13 +11,25 @@ import (
 	"syscall"
 )
 
-func formatVolume(driveLetter, fs, label string) error {
+// Volume formats driveLetter as exFAT or NTFS using Windows format.com.
+func Volume(driveLetter, fs, label string) error {
+	drive := strings.TrimSuffix(strings.TrimSpace(driveLetter), ":")
+	if len(drive) != 1 {
+		return fmt.Errorf("winformat: invalid drive letter %q", driveLetter)
+	}
+	drive = strings.ToUpper(drive) + ":"
+
+	fs = strings.ToLower(strings.TrimSpace(fs))
+	if fs != "exfat" && fs != "ntfs" {
+		return fmt.Errorf("winformat: unsupported filesystem %q", fs)
+	}
+
 	formatExe := filepath.Join(os.Getenv("SystemRoot"), "System32", "format.com")
 	if _, err := os.Stat(formatExe); err != nil {
 		formatExe = "format.com"
 	}
 
-	args := []string{driveLetter, "/FS:" + strings.ToUpper(fs), "/Q", "/Y"}
+	args := []string{drive, "/FS:" + strings.ToUpper(fs), "/Q", "/Y"}
 	if label != "" {
 		args = append(args, "/V:"+label)
 	}

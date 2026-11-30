@@ -22,10 +22,12 @@ import (
 const usage = `ykvera-win - Windows driver front end for ykvera
 
 Usage:
-  ykvera-win mount   [flags] FILE
-  ykvera-win unmount [-force] DRIVE
+  ykvera-win mount           [flags] FILE
+  ykvera-win unmount         [-force] DRIVE
   ykvera-win list
   ykvera-win status
+  ykvera-win create          [flags] FILE
+  ykvera-win change-password [flags] FILE
 
 Mount flags:
   -drive D        drive letter (default: first free)
@@ -37,6 +39,28 @@ Mount flags:
   -backup         open with the backup header
   -driver PATH    path to the pinned veracrypt.sys
   -no-install     do not install/start the driver, use the running one
+
+Create flags:
+  -size N         volume size such as 500M or 20G (required)
+  -cipher NAME    aes, serpent or twofish (default aes)
+  -fs NAME        exfat or ntfs (default exfat)
+  -label NAME     volume label (default YKVERA)
+  -quick          skip encrypted-zero fill
+  -no-format      create the container only
+  -slot N         YubiKey slot (default 1)
+  -pim N          VeraCrypt PIM (default 0)
+  -passphrase     ask for an additional passphrase
+  -driver PATH    path to the pinned veracrypt.sys
+  -no-install     use the running driver
+
+Change-password flags:
+  -slot N                YubiKey slot (default 1)
+  -pim N                 current PIM (default 0)
+  -passphrase            ask for the current passphrase
+  -new-passphrase        set a new passphrase (prompted twice)
+  -no-new-passphrase     remove the passphrase
+  -new-pim N             new PIM (default: keep)
+  -old-password-stdin    read the current password from stdin (adopt a volume)
 `
 
 func main() {
@@ -55,6 +79,10 @@ func main() {
 		err = cmdList()
 	case "status":
 		err = cmdStatus()
+	case "create":
+		err = cmdCreate(os.Args[2:])
+	case "change-password", "passwd", "change":
+		err = cmdChangePassword(os.Args[2:])
 	case "-h", "--help", "help":
 		fmt.Print(usage)
 	default:
@@ -110,15 +138,7 @@ func cmdMount(args []string) error {
 		defer clear(phrase)
 	}
 
-	if !*noInstall {
-		status, err := windriver.EnsureLoaded(windriver.Options{SourcePath: *driverPath})
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(os.Stderr, "driver: running, version 0x%04x\n", status.Version)
-	}
-
-	driver, err := winioctl.Open()
+	driver, err := openDriver(*noInstall, *driverPath)
 	if err != nil {
 		return err
 	}

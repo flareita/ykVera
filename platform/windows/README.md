@@ -44,25 +44,22 @@ so the service can start without installing the INF or catalog.
 Prerequisites: Go 1.27.1, Python 3, and 7-Zip or msitools for MSI extraction
 (on Windows, `msiexec` is a fallback).
 
-```powershell
-python scripts\vendor-veracrypt-driver.py --arch x64
+Cross-platform (any OS with Go):
 
-cd cmd\ykvera-win
-go build -trimpath -ldflags "-s -w" -o ..\..\dist\ykvera-win.exe .
-
-cd ..\..\platform\windows\gui
-go mod tidy
-go build -trimpath -ldflags "-s -w -H=windowsgui" -o ..\..\..\dist\ykVera.exe .
+```sh
+python3 scripts/build-windows.py --arch x64
+python3 scripts/build-windows.py --arch all      # x64 + arm64
 ```
 
-Or build both binaries and stage the driver:
+Windows PowerShell:
 
 ```powershell
 powershell -File scripts\build-windows.ps1 -Arch x64
 ```
 
-The script writes `dist\ykVera.exe`, `dist\ykvera-win.exe` and
-`dist\driver\veracrypt.sys` plus its license notices.
+Both scripts vendor the pinned driver, build `ykVera.exe` and
+`ykvera-win.exe`, and stage the driver plus its license notices under
+`dist\windows-<arch>\`.
 
 ## Driver loading
 
@@ -87,29 +84,30 @@ installed, reuse its service and version instead of replacing it.
 - `internal/windriver`: service detection, install/start, pinned hash check: done.
 - `internal/yk` Windows HID transport: done (compile-checked, not yet tested on hardware).
 - `internal/winmount`: salt read, password derivation, drive selection and IOCTL bridge: done.
-- `cmd/ykvera-win`: `mount`, `unmount`, `list`, `status` for the Windows driver.
+- `internal/winformat`: `format.com` wrapper for exFAT/NTFS.
+- `cmd/ykvera-win`: `mount`, `unmount`, `list`, `status`, `create`, `change-password`.
 - GUI: native Win32 dashboard with the four macOS actions (Create, Mount, Change password, Permissions), modal sheets, volume list and log.
 
 ## Usage
 
 ```powershell
 # GUI
-.\dist\ykVera.exe
+.\dist\windows-x64\ykVera.exe
 
 # CLI: elevated, first run installs/starts the pinned driver
-.\dist\ykvera-win.exe mount -passphrase -ro C:\vault.hc
-
-.\dist\ykvera-win.exe list
-.\dist\ykvera-win.exe unmount D:
-.\dist\ykvera-win.exe status
+.\dist\windows-x64\ykvera-win.exe mount -passphrase -ro C:\vault.hc
+.\dist\windows-x64\ykvera-win.exe create -size 20G -fs exfat -label Vault C:\vault.hc
+.\dist\windows-x64\ykvera-win.exe change-password -passphrase C:\vault.hc
+.\dist\windows-x64\ykvera-win.exe list
+.\dist\windows-x64\ykvera-win.exe unmount D:
+.\dist\windows-x64\ykvera-win.exe status
 ```
 
-`-driver PATH` overrides the default `dist\driver\veracrypt.sys` lookup;
-`-no-install` uses an already running driver.
+`-driver PATH` overrides the default `driver\veracrypt.sys` lookup next to the
+executable; `-no-install` uses an already running driver.
 
 ## Not implemented yet
 
-- Create/change-password in `ykvera-win` (the GUI already uses the shared Go core).
 - Formatting a new volume uses `format.com` after mounting it through the driver,
   so it needs a Windows test; the unformatted-volume dialog may appear first.
 - Installer/service custom action and uninstall/ownership tracking.

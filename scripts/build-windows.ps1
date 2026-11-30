@@ -1,24 +1,42 @@
 param(
     [ValidateSet('x64', 'arm64')]
-    [string]$Arch = 'x64'
+    [string]$Arch = 'x64',
+
+    [switch]$SkipTidy,
+    [switch]$SkipTests
 )
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
-$dist = Join-Path $repo 'dist'
 $goarch = if ($Arch -eq 'arm64') { 'arm64' } else { 'amd64' }
+$out = Join-Path $repo "dist/windows-$Arch"
+$driverOut = Join-Path $out 'driver'
 
 $env:GOOS = 'windows'
 $env:GOARCH = $goarch
+$env:CGO_ENABLED = '0'
 
 python "$repo/scripts/vendor-veracrypt-driver.py" --arch $Arch
+if ($LASTEXITCODE -ne 0) { throw "vendor-veracrypt-driver.py failed" }
 
-New-Item -ItemType Directory -Force -Path $dist | Out-Null
-New-Item -ItemType Directory -Force -Path "$dist/driver" | Out-Null
+if (-not $SkipTests) {
+    Push-Location $repo
+    try {
+        go test ./internal/vc ./internal/yk ./internal/winioctl ./internal/windriver ./internal/winmount
+        if ($LASTEXITCODE -ne 0) { throw "go test failed" }
+    }
+    finally {
+        Pop-Location
+    }
+}
+
+New-Item -ItemType Directory -Force -Path $out | Out-Null
+New-Item -ItemType Directory -Force -Path $driverOut | Out-Null
 
 Push-Location "$repo/cmd/ykvera-win"
 try {
-    go build -trimpath -ldflags "-s -w" -o "$dist/ykvera-win.exe" .
+    go build -trimpath -ldflags "-s -w" -o "$out/ykvera-win.exe" .
+    if ($LASTEXITCODE -ne 0) { throw "ykvera-win build failed" }
 }
 finally {
     Pop-Location
@@ -26,16 +44,20 @@ finally {
 
 Push-Location "$repo/platform/windows/gui"
 try {
-    go mod tidy
-    go build -trimpath -ldflags "-s -w -H=windowsgui" -o "$dist/ykVera.exe" .
+    if (-not $SkipTidy) {
+        go mod tidy
+        if ($LASTEXITCODE -ne 0) { throw "go mod tidy failed" }
+    }
+    go build -trimpath -ldflags "-s -w -H=windowsgui" -o "$out/ykVera.exe" .
+    if ($LASTEXITCODE -ne 0) { throw "ykVera GUI build failed" }
 }
 finally {
     Pop-Location
 }
 
-$driverDir = Join-Path $repo "third_party/veracrypt-driver/$Arch"
-Copy-Item "$driverDir/veracrypt.sys" "$dist/driver/veracrypt.sys" -Force
-Copy-Item "$driverDir/License.txt" "$dist/driver/License.txt" -Force
-Copy-Item "$driverDir/NOTICE" "$dist/driver/NOTICE" -Force
+$driverSrc = Join-Path $repo "third_party/veracrypt-driver/$Arch"
+Copy-Item "$driverSrc/veracrypt.sys" "$driverOut/veracrypt.sys" -Force
+Copy-Item "$driverSrc/License.txt" "$driverOut/License.txt" -Force
+Copy-Item "$driverSrc/NOTICE" "$driverOut/NOTICE" -Force
 
-Write-Host "built: $dist/ykVera.exe, $dist/ykvera-win.exe, $dist/driver/"
+Write-Host "built: $out"

@@ -14,6 +14,7 @@ import (
 
 	"ykvera/internal/vc"
 	"ykvera/internal/windriver"
+	"ykvera/internal/winformat"
 	"ykvera/internal/winioctl"
 	"ykvera/internal/winmount"
 	"ykvera/internal/yk"
@@ -168,7 +169,7 @@ func (a *app) createAction(
 		}
 
 		setStatus("Formatting " + result.DriveLetter + "...")
-		if err := formatVolume(result.DriveLetter, fs, label); err != nil {
+		if err := winformat.Volume(result.DriveLetter, fs, label); err != nil {
 			_ = driver.Unmount(result.DriveNo, true)
 			return err
 		}
