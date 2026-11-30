@@ -14,6 +14,12 @@
   three minutes without use.
 - Creating a volume never overwrites an existing file. The app and CLI stop
   and ask you to remove the old file explicitly.
+- Closing the Log no longer resizes the window or makes the dashboard slide
+  towards the centre; the pane keeps a fixed height.
+
+### Changes
+
+- About now shows `© Flare 2026` and a link to <https://www.flare.it>.
 
 ## 1.0.0
 
