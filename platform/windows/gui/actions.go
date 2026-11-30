@@ -1,0 +1,418 @@
+//go:build windows
+
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/rodrigocfd/windigo/ui"
+	"golang.org/x/sys/windows"
+
+	"ykvera/internal/vc"
+	"ykvera/internal/windriver"
+	"ykvera/internal/winioctl"
+	"ykvera/internal/winmount"
+	"ykvera/internal/yk"
+)
+
+func (a *app) mountAction(
+	modal *ui.Modal,
+	status *ui.Edit,
+	cancel, primary *ui.Button,
+	path string,
+	slot int,
+	pimText, phraseText string,
+	readOnly bool,
+) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		status.SetText("Choose a volume first.")
+		return
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		status.SetText(err.Error())
+		return
+	}
+	path = abs
+	pim, err := parsePIM(pimText)
+	if err != nil {
+		status.SetText(err.Error())
+		return
+	}
+	phrase := []byte(phraseText)
+
+	a.startOperation(modal, status, cancel, primary, func(setStatus func(string)) error {
+		defer clear(phrase)
+
+		driver, err := a.openDriver(setStatus)
+		if err != nil {
+			return err
+		}
+		defer driver.Close()
+
+		result, err := winmount.Mount(winmount.Options{
+			Path:         path,
+			PIM:          pim,
+			ReadOnly:     readOnly,
+			Driver:       driver,
+			PasswordFunc: yubiKeyPassword(slot, phrase, setStatus),
+		})
+		if err != nil {
+			return err
+		}
+		setStatus("Mounted at " + result.DriveLetter)
+		return nil
+	}, func() {
+		a.logf("mounted %s", path)
+	})
+}
+
+func (a *app) createAction(
+	modal *ui.Modal,
+	status *ui.Edit,
+	cancel, primary *ui.Button,
+	path, sizeText, unit, pimText string,
+	slot int,
+	fs, cipherText, label string,
+	quick, noFormat bool,
+	phraseText string,
+) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		status.SetText("Choose where to create the volume.")
+		return
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		status.SetText(err.Error())
+		return
+	}
+	path = abs
+	if _, err := os.Stat(path); err == nil {
+		status.SetText("That file already exists. Choose another name.")
+		return
+	}
+	size, err := parseSizeValue(sizeText, unit)
+	if err != nil {
+		status.SetText(err.Error())
+		return
+	}
+	pim, err := parsePIM(pimText)
+	if err != nil {
+		status.SetText(err.Error())
+		return
+	}
+	cipher, err := vc.ParseCipher(strings.ToLower(cipherText))
+	if err != nil {
+		status.SetText(err.Error())
+		return
+	}
+	fs = strings.ToLower(strings.TrimSpace(fs))
+	if fs != "exfat" && fs != "ntfs" {
+		status.SetText("Filesystem must be exFAT or NTFS.")
+		return
+	}
+	phrase := []byte(phraseText)
+
+	a.startOperation(modal, status, cancel, primary, func(setStatus func(string)) error {
+		defer clear(phrase)
+
+		var captured []byte
+		defer clear(captured)
+
+		pass := func(salt []byte) ([]byte, error) {
+			password, err := yubiKeyPassword(slot, phrase, setStatus)(salt)
+			if err == nil {
+				captured = append([]byte(nil), password...)
+			}
+			return password, err
+		}
+
+		err := vc.Create(path, vc.CreateOptions{
+			Size:   size,
+			PIM:    pim,
+			Cipher: cipher,
+			Quick:  quick,
+			Progress: func(done, total int64) {
+				setStatus(fmt.Sprintf("Writing volume: %d%%", done*100/total))
+			},
+		}, pass)
+		if err != nil {
+			return err
+		}
+		if noFormat {
+			setStatus("Container created.")
+			return nil
+		}
+
+		driver, err := a.openDriver(setStatus)
+		if err != nil {
+			return err
+		}
+		defer driver.Close()
+
+		setStatus("Mounting new volume for format...")
+		result, err := winmount.Mount(winmount.Options{
+			Path:     path,
+			Password: captured,
+			PIM:      pim,
+			Driver:   driver,
+		})
+		if err != nil {
+			return err
+		}
+
+		setStatus("Formatting " + result.DriveLetter + "...")
+		if err := formatVolume(result.DriveLetter, fs, label); err != nil {
+			_ = driver.Unmount(result.DriveNo, true)
+			return err
+		}
+		if err := driver.Unmount(result.DriveNo, false); err != nil {
+			return err
+		}
+		setStatus("Created " + path)
+		return nil
+	}, func() {
+		a.logf("created %s", path)
+	})
+}
+
+func (a *app) changeAction(
+	modal *ui.Modal,
+	status *ui.Edit,
+	cancel, primary *ui.Button,
+	path string,
+	slot int,
+	pimText, currentText string,
+	mode int,
+	newText, confirmText, newPIMText string,
+) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		status.SetText("Choose a volume first.")
+		return
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		status.SetText(err.Error())
+		return
+	}
+	path = abs
+	pim, err := parsePIM(pimText)
+	if err != nil {
+		status.SetText(err.Error())
+		return
+	}
+
+	newPIM := pim
+	if strings.TrimSpace(newPIMText) != "" {
+		newPIM, err = parsePIM(newPIMText)
+		if err != nil {
+			status.SetText("New " + err.Error())
+			return
+		}
+	}
+
+	oldPhrase := []byte(currentText)
+	var newPhrase []byte
+	switch mode {
+	case 0:
+		newPhrase = append([]byte(nil), oldPhrase...)
+	case 1:
+		if newText == "" {
+			status.SetText("Enter the new passphrase.")
+			return
+		}
+		if newText != confirmText {
+			status.SetText("The new passphrases do not match.")
+			return
+		}
+		newPhrase = []byte(newText)
+	case 2:
+		newPhrase = nil
+	}
+
+	a.startOperation(modal, status, cancel, primary, func(setStatus func(string)) error {
+		defer clear(oldPhrase)
+		defer clear(newPhrase)
+
+		mounted, err := a.volumeMounted(path)
+		if err != nil {
+			return err
+		}
+		if mounted {
+			return errors.New("unmount the volume before changing its password")
+		}
+
+		setStatus("Rekeying volume...")
+		return vc.Rekey(path, pim,
+			yubiKeyPassword(slot, oldPhrase, setStatus),
+			newPIM, yubiKeyPassword(slot, newPhrase, setStatus))
+	}, func() {
+		a.logf("password changed for %s", path)
+	})
+}
+
+func (a *app) openDriver(setStatus func(string)) (*winioctl.Driver, error) {
+	if driver, err := winioctl.Open(); err == nil {
+		if err := driver.CheckVersion(); err == nil {
+			return driver, nil
+		}
+		driver.Close()
+	}
+
+	if setStatus != nil {
+		setStatus("Driver not running; installing/starting it...")
+	}
+	if _, err := windriver.EnsureLoaded(windriver.Options{}); err != nil {
+		return nil, fmt.Errorf("driver not available (run as administrator): %w", err)
+	}
+
+	driver, err := winioctl.Open()
+	if err != nil {
+		return nil, err
+	}
+	if err := driver.CheckVersion(); err != nil {
+		driver.Close()
+		return nil, err
+	}
+	return driver, nil
+}
+
+func (a *app) volumeMounted(path string) (bool, error) {
+	driver, err := winioctl.Open()
+	if err != nil {
+		return false, nil
+	}
+	defer driver.Close()
+
+	volumes, err := winmount.List(driver)
+	if err != nil {
+		return false, err
+	}
+	target := filepath.Clean(path)
+	for _, volume := range volumes {
+		if strings.EqualFold(filepath.Clean(volume.Volume), target) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (a *app) permissionsStatus() string {
+	var b strings.Builder
+
+	if status, err := windriver.Query(""); err != nil {
+		fmt.Fprintf(&b, "Service: %v\r\n", err)
+	} else {
+		fmt.Fprintf(&b, "Service %s: exists=%v running=%v\r\n",
+			status.ServiceName, status.ServiceExists, status.Running)
+	}
+
+	if windows.GetCurrentProcessToken().IsElevated() {
+		b.WriteString("Administrator: yes\r\n")
+	} else {
+		b.WriteString("Administrator: no (driver install needs elevation)\r\n")
+	}
+
+	if driver, err := winioctl.Open(); err == nil {
+		if version, err := driver.Version(); err == nil {
+			fmt.Fprintf(&b, "Driver version: 0x%04x\r\n", version)
+		}
+		driver.Close()
+	} else {
+		b.WriteString("Driver device: not available\r\n")
+	}
+
+	if yk.Present() {
+		b.WriteString("YubiKey: found")
+	} else {
+		b.WriteString("YubiKey: not found")
+	}
+	return b.String()
+}
+
+func (a *app) installDriverAction(modal *ui.Modal, status *ui.Edit) {
+	if !a.busy.CompareAndSwap(false, true) {
+		return
+	}
+	status.SetText("Installing/starting driver...")
+	go func() {
+		result, err := windriver.EnsureLoaded(windriver.Options{})
+		modal.UiThread(func() {
+			a.busy.Store(false)
+			if err != nil {
+				status.SetText(err.Error())
+				a.logf("driver error: %v", err)
+				return
+			}
+			status.SetText(fmt.Sprintf("Driver running, version 0x%04x", result.Version))
+			a.logf("driver ready (version 0x%04x)", result.Version)
+			a.refreshAsync(false)
+		})
+	}()
+}
+
+func (a *app) testYubiKeyAction(modal *ui.Modal, status *ui.Edit) {
+	if !a.busy.CompareAndSwap(false, true) {
+		return
+	}
+	status.SetText("Asking YubiKey (slot 1)...")
+	go func() {
+		response, err := yk.ChallengeResponse(1, make([]byte, 64), func() {
+			modal.UiThread(func() { status.SetText("Touch your YubiKey.") })
+		})
+		modal.UiThread(func() {
+			a.busy.Store(false)
+			if err != nil {
+				status.SetText(err.Error())
+				a.logf("YubiKey test failed: %v", err)
+				return
+			}
+			status.SetText("YubiKey okay (slot 1).")
+			a.logf("YubiKey test: %x", response)
+		})
+	}()
+}
+
+func yubiKeyPassword(slot int, phrase []byte, setStatus func(string)) func([]byte) ([]byte, error) {
+	return func(salt []byte) ([]byte, error) {
+		if setStatus != nil {
+			setStatus(fmt.Sprintf("Asking YubiKey (slot %d)...", slot))
+		}
+		response, err := yk.ChallengeResponse(slot, salt, func() {
+			if setStatus != nil {
+				setStatus("Touch your YubiKey.")
+			}
+		})
+		if err != nil {
+			return nil, err
+		}
+		defer clear(response)
+		return yk.Password(response, phrase), nil
+	}
+}
+
+func restartElevated() error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	verb, err := windows.UTF16PtrFromString("runas")
+	if err != nil {
+		return err
+	}
+	file, err := windows.UTF16PtrFromString(exe)
+	if err != nil {
+		return err
+	}
+	if err := windows.ShellExecute(0, verb, file, nil, nil, windows.SW_SHOWNORMAL); err != nil {
+		return fmt.Errorf("restart as administrator: %w", err)
+	}
+	return nil
+}

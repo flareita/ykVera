@@ -12,9 +12,16 @@ go build -trimpath -ldflags "-s -w -H=windowsgui" -o ..\..\..\dist\ykVera.exe .
 On a non-Windows host the package is excluded by its `//go:build windows`
 constraint.
 
-The GUI imports `ykvera/internal/windriver` through a `replace` directive and
-reports the `veracrypt` service state and driver version. The Windows YubiKey
-HID transport lives in `internal/yk/hid_windows.go`; the action buttons still
-only log that they are not implemented. The next step is to call
-`internal/winioctl` for mount/unmount from the GUI, so no separate JSON helper
-is needed.
+The dashboard mirrors the macOS layout: header with YubiKey presence, status
+card, the four action buttons (Create, Mount, Change password, Permissions),
+mounted-volumes list, log and footer. The actions use `internal/windriver`,
+`internal/winmount` and `internal/yk` directly:
+
+- **Mount** derives the password from the YubiKey and mounts through the driver.
+- **Create** writes the container, mounts it and formats it with `format.com`.
+- **Change password** rekeys the volume with `internal/vc`.
+- **Permissions** checks the service, offers install/start and a YubiKey test,
+  and can restart the app elevated.
+
+Windows supports exFAT and NTFS for new volumes; HFS+/APFS are not usable on
+Windows and are not offered.

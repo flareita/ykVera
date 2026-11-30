@@ -213,6 +213,16 @@ func ChallengeResponse(slot int, challenge []byte, onTouch func()) ([]byte, erro
 	return challengeResponse(t, slot, challenge, onTouch, realClock)
 }
 
+// Present reports whether a YubiKey OTP interface is available.
+func Present() bool {
+	t, err := openOTP()
+	if err != nil {
+		return false
+	}
+	t.close()
+	return true
+}
+
 // Password turns a challenge-response result into the VeraCrypt password:
 // lowercase hex of the 20-byte response (40 ASCII characters), followed by the
 // optional passphrase. Typing exactly this into stock VeraCrypt opens the volume,

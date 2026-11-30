@@ -1,6 +1,6 @@
 # ykVera for Windows
 
-Status: early scaffold on the `ykVera-win` branch.
+Status: Windows port in progress on the `ykVera-win` branch.
 
 ## Architecture
 
@@ -64,7 +64,7 @@ powershell -File scripts\build-windows.ps1 -Arch x64
 The script writes `dist\ykVera.exe`, `dist\ykvera-win.exe` and
 `dist\driver\veracrypt.sys` plus its license notices.
 
-## Driver loading (next step)
+## Driver loading
 
 Mirror VeraCrypt's `DoDriverInstall()` (`src/Common/Dlgcode.c`):
 
@@ -88,12 +88,15 @@ installed, reuse its service and version instead of replacing it.
 - `internal/yk` Windows HID transport: done (compile-checked, not yet tested on hardware).
 - `internal/winmount`: salt read, password derivation, drive selection and IOCTL bridge: done.
 - `cmd/ykvera-win`: `mount`, `unmount`, `list`, `status` for the Windows driver.
-- GUI: native Win32 window with driver status, volume list and log: scaffold.
+- GUI: native Win32 dashboard with the four macOS actions (Create, Mount, Change password, Permissions), modal sheets, volume list and log.
 
 ## Usage
 
 ```powershell
-# elevated, first run installs/starts the pinned driver
+# GUI
+.\dist\ykVera.exe
+
+# CLI: elevated, first run installs/starts the pinned driver
 .\dist\ykvera-win.exe mount -passphrase -ro C:\vault.hc
 
 .\dist\ykvera-win.exe list
@@ -106,9 +109,9 @@ installed, reuse its service and version instead of replacing it.
 
 ## Not implemented yet
 
-- Wiring mount/unmount, create and change-password actions to the GUI.
-- Create/change-password in `ykvera-win` (the shared Go core is ready).
-- Secure passphrase fields and real volume list in the GUI.
+- Create/change-password in `ykvera-win` (the GUI already uses the shared Go core).
+- Formatting a new volume uses `format.com` after mounting it through the driver,
+  so it needs a Windows test; the unformatted-volume dialog may appear first.
 - Installer/service custom action and uninstall/ownership tracking.
 - Windows 10/11 x64 and ARM64 integration tests with real YubiKeys and volumes.
 

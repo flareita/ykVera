@@ -108,6 +108,24 @@ func TestMountExplicitDrive(t *testing.T) {
 	}
 }
 
+func TestMountWithPassword(t *testing.T) {
+	path, _ := volumeFile(t)
+	driver := &fakeDriver{}
+
+	result, err := Mount(Options{
+		Path:     path,
+		Password: []byte("direct-password"),
+		DriveNo:  4,
+		Driver:   driver,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.DriveNo != 4 || string(driver.mounted.Password) != "direct-password" {
+		t.Errorf("result=%+v password=%q", result, driver.mounted.Password)
+	}
+}
+
 func TestMountErrors(t *testing.T) {
 	path, _ := volumeFile(t)
 	driver := &fakeDriver{}

@@ -23,6 +23,7 @@ type PasswordFunc func(salt []byte) ([]byte, error)
 // Options are the inputs for Mount. DriveNo -1 picks the first free letter.
 type Options struct {
 	Path            string
+	Password        []byte
 	PasswordFunc    PasswordFunc
 	PIM             int
 	DriveNo         int
@@ -45,26 +46,31 @@ func Mount(opts Options) (Result, error) {
 	if opts.Path == "" {
 		return Result{}, errors.New("winmount: empty volume path")
 	}
-	if opts.PasswordFunc == nil {
-		return Result{}, errors.New("winmount: nil password function")
-	}
 	if opts.Driver == nil {
 		return Result{}, errors.New("winmount: nil driver")
 	}
 
-	salt, err := ReadSalt(opts.Path)
-	if err != nil {
-		return Result{}, err
-	}
-
-	password, err := opts.PasswordFunc(salt)
-	if err != nil {
-		return Result{}, fmt.Errorf("winmount: derive password: %w", err)
+	var password []byte
+	switch {
+	case len(opts.Password) > 0:
+		password = append([]byte(nil), opts.Password...)
+	case opts.PasswordFunc != nil:
+		salt, err := ReadSalt(opts.Path)
+		if err != nil {
+			return Result{}, err
+		}
+		password, err = opts.PasswordFunc(salt)
+		if err != nil {
+			return Result{}, fmt.Errorf("winmount: derive password: %w", err)
+		}
+	default:
+		return Result{}, errors.New("winmount: no password or password function")
 	}
 	defer clear(password)
 
 	driveNo := opts.DriveNo
 	if driveNo < 0 {
+		var err error
 		driveNo, err = nextFreeDrive(opts.Driver)
 		if err != nil {
 			return Result{}, err
