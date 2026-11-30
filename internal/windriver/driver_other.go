@@ -16,3 +16,13 @@ func Query(string) (Status, error) {
 func Uninstall(string, bool) error {
 	return ErrUnsupported
 }
+
+// Owned is only implemented on Windows.
+func Owned() (bool, error) {
+	return false, ErrUnsupported
+}
+
+// UninstallOwned is only implemented on Windows.
+func UninstallOwned() error {
+	return ErrUnsupported
+}

@@ -3,7 +3,8 @@ param(
     [string]$Arch = 'x64',
 
     [switch]$SkipTidy,
-    [switch]$SkipTests
+    [switch]$SkipTests,
+    [switch]$Installer
 )
 
 $ErrorActionPreference = 'Stop'
@@ -59,5 +60,18 @@ $driverSrc = Join-Path $repo "third_party/veracrypt-driver/$Arch"
 Copy-Item "$driverSrc/veracrypt.sys" "$driverOut/veracrypt.sys" -Force
 Copy-Item "$driverSrc/License.txt" "$driverOut/License.txt" -Force
 Copy-Item "$driverSrc/NOTICE" "$driverOut/NOTICE" -Force
+
+if ($Installer) {
+    $iscc = (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source
+    if (-not $iscc) {
+        $candidate = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+        if (Test-Path $candidate) { $iscc = $candidate }
+    }
+    if (-not $iscc) {
+        throw "ISCC (Inno Setup 6.3+) not found"
+    }
+    & $iscc "/DSourceDir=$out" "/DArch=$Arch" "$repo/platform/windows/installer/ykVera.iss"
+    if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+}
 
 Write-Host "built: $out"

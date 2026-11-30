@@ -61,6 +61,13 @@ Both scripts vendor the pinned driver, build `ykVera.exe` and
 `ykvera-win.exe`, and stage the driver plus its license notices under
 `dist\windows-<arch>\`.
 
+With Inno Setup 6.3+ installed, add `--installer` / `-Installer` to build
+`dist\ykVera-1.0.0-<arch>-setup.exe`:
+
+```powershell
+powershell -File scripts\build-windows.ps1 -Arch x64 -Installer
+```
+
 ## Driver loading
 
 Mirror VeraCrypt's `DoDriverInstall()` (`src/Common/Dlgcode.c`):
@@ -85,7 +92,9 @@ installed, reuse its service and version instead of replacing it.
 - `internal/yk` Windows HID transport: done (compile-checked, not yet tested on hardware).
 - `internal/winmount`: salt read, password derivation, drive selection and IOCTL bridge: done.
 - `internal/winformat`: `format.com` wrapper for exFAT/NTFS.
-- `cmd/ykvera-win`: `mount`, `unmount`, `list`, `status`, `create`, `change-password`.
+- `cmd/ykvera-win`: `mount`, `unmount`, `list`, `status`, `create`, `change-password`, `install-driver`, `uninstall-driver`.
+- Driver ownership marker: `%ProgramData%\ykVera\driver-owned.json`; uninstall removes only a driver installed by ykVera.
+- `platform/windows/installer/ykVera.iss`: Inno Setup 6.3+ installer.
 - GUI: native Win32 dashboard with the four macOS actions (Create, Mount, Change password, Permissions), modal sheets, volume list and log.
 
 ## Usage
@@ -110,7 +119,7 @@ executable; `-no-install` uses an already running driver.
 
 - Formatting a new volume uses `format.com` after mounting it through the driver,
   so it needs a Windows test; the unformatted-volume dialog may appear first.
-- Installer/service custom action and uninstall/ownership tracking.
+- Installer execution and code signing on a Windows host.
 - Windows 10/11 x64 and ARM64 integration tests with real YubiKeys and volumes.
 
 ## Licensing

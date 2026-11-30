@@ -1,17 +1,47 @@
-# Windows installer (placeholder)
+# Windows installer
 
-The first installer will:
+`ykVera.iss` is an Inno Setup 6.3+ script. It installs:
 
-- install the pinned, unmodified, signed `veracrypt.sys` from
-  `third_party/veracrypt-driver/<arch>/`;
-- create the `veracrypt` kernel service with `SERVICE_SYSTEM_START` and start it;
-- install `ykVera.exe` (native Win32 GUI) and `ykvera.exe` (CLI);
-- reuse an existing VeraCrypt service instead of replacing it;
-- remove only the files it owns on uninstall.
+- `ykVera.exe` (native Win32 GUI);
+- `ykvera-win.exe` (CLI);
+- the pinned `driver\veracrypt.sys`, `License.txt` and `NOTICE`;
+- an optional desktop shortcut.
 
-Use WiX v4/v5 or Inno Setup. The service step should invoke a small helper that
-calls `windriver.EnsureLoaded`, which verifies the pinned driver, reuses an
-existing service or creates `veracrypt` as a kernel driver, starts it and checks
-the version. The INF and catalog are not required to start the service.
+The installer runs elevated, then calls:
 
-Not part of the current scaffold.
+```text
+ykvera-win.exe install-driver -driver "<app>\driver\veracrypt.sys"
+```
+
+`install-driver` reuses an existing VeraCrypt service; otherwise it copies the
+verified driver, creates the kernel service and writes an ownership marker under
+`%ProgramData%\ykVera\driver-owned.json`.
+
+Uninstall calls `ykvera-win.exe uninstall-driver`, which removes the service and
+driver **only when ykVera installed them**. A pre-existing VeraCrypt driver is
+left untouched.
+
+## Build
+
+Build the payload first:
+
+```powershell
+python scripts\build-windows.py --arch x64
+```
+
+Then compile the installer with Inno Setup 6.3+:
+
+```powershell
+iscc /DSourceDir="..\..\dist\windows-x64" /DArch=x64 platform\windows\installer\ykVera.iss
+```
+
+For ARM64:
+
+```powershell
+python scripts\build-windows.py --arch arm64
+iscc /DSourceDir="..\..\dist\windows-arm64" /DArch=arm64 platform\windows\installer\ykVera.iss
+```
+
+The resulting `ykVera-1.0.0-<arch>-setup.exe` is written to `dist\`.
+Sign the installer with Authenticode before distribution; the bundled driver is
+already signed by IDRIX and must not be modified.

@@ -34,7 +34,7 @@ def run(cmd: list[str], cwd: Path, env: dict[str, str] | None = None) -> None:
     subprocess.run(cmd, cwd=cwd, env=env, check=True)
 
 
-def build_arch(arch: str, dest: Path, vendor: bool, skip_tidy: bool) -> None:
+def build_arch(arch: str, dest: Path, vendor: bool, skip_tidy: bool) -> Path:
     goarch = ARCHES[arch]
     out = dest / f"windows-{arch}"
     driver_out = out / "driver"
@@ -68,6 +68,7 @@ def build_arch(arch: str, dest: Path, vendor: bool, skip_tidy: bool) -> None:
         shutil.copy2(driver_src / name, driver_out / name)
 
     say(f"built {out}")
+    return out
 
 
 def main() -> int:
@@ -76,15 +77,24 @@ def main() -> int:
     parser.add_argument("--dest", type=Path, default=DEFAULT_DEST)
     parser.add_argument("--no-vendor", action="store_true", help="use existing third_party driver files")
     parser.add_argument("--skip-tidy", action="store_true", help="skip go mod tidy in the GUI module")
+    parser.add_argument("--installer", action="store_true", help="compile the Inno Setup installer (ISCC required)")
     args = parser.parse_args()
 
     if not shutil.which("go"):
         print("error: go not found in PATH", file=sys.stderr)
         return 1
 
+    iscc = os.environ.get("ISCC") or shutil.which("iscc")
+    if args.installer and not iscc:
+        print("error: ISCC (Inno Setup) not found; set ISCC or install Inno Setup 6.3+", file=sys.stderr)
+        return 1
+
     arches = list(ARCHES) if args.arch == "all" else [args.arch]
     for arch in arches:
-        build_arch(arch, args.dest.resolve(), not args.no_vendor, args.skip_tidy)
+        out = build_arch(arch, args.dest.resolve(), not args.no_vendor, args.skip_tidy)
+        if args.installer:
+            run([iscc, f"/DSourceDir={out}", f"/DArch={arch}",
+                 str(ROOT / "platform/windows/installer/ykVera.iss")], ROOT)
     return 0
 
 

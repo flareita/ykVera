@@ -3,11 +3,14 @@
 package windriver
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"time"
 
 	"golang.org/x/sys/windows"
@@ -88,6 +91,10 @@ func EnsureLoaded(opts Options) (Status, error) {
 		return status, err
 	}
 	status.Version = version
+	if err := writeOwnership(opts); err != nil {
+		cleanupCreated(m, opts)
+		return status, err
+	}
 	return status, nil
 }
 
@@ -266,6 +273,148 @@ func copyFile(src, dst string) error {
 	if err := os.Rename(tmp, dst); err != nil {
 		_ = os.Remove(tmp)
 		return fmt.Errorf("windriver: install driver to %s: %w", dst, err)
+	}
+	return nil
+}
+
+type ownership struct {
+	Service      string `json:"service"`
+	DriverPath   string `json:"driver_path"`
+	Version      string `json:"version"`
+	InstalledUTC string `json:"installed_utc"`
+}
+
+// Owned reports whether ykVera installed the driver (as opposed to reusing a
+// pre-existing VeraCrypt installation).
+func Owned() (bool, error) {
+	_, ok, err := readOwnership()
+	return ok, err
+}
+
+// UninstallOwned removes the driver only when ykVera installed it. A driver
+// that was already present for VeraCrypt is left untouched.
+func UninstallOwned() error {
+	own, ok, err := readOwnership()
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return nil
+	}
+
+	serviceName := own.Service
+	if serviceName == "" {
+		serviceName = ServiceName
+	}
+	driverPath := own.DriverPath
+	if driverPath == "" {
+		if path, err := DefaultDriverPath(); err == nil {
+			driverPath = path
+		}
+	}
+
+	if driverPath != "" {
+		if _, err := os.Stat(driverPath); err == nil {
+			expected, err := ExpectedSHA256ForArch(runtime.GOARCH)
+			if err != nil {
+				return err
+			}
+			actual, err := HashFile(driverPath)
+			if err != nil {
+				return err
+			}
+			if !strings.EqualFold(actual, expected) {
+				return fmt.Errorf("windriver: refusing to remove %s: it is not the pinned ykVera driver", driverPath)
+			}
+		}
+	}
+
+	m, err := mgr.Connect()
+	if err != nil {
+		return fmt.Errorf("windriver: connect to service manager (run as administrator?): %w", err)
+	}
+	defer m.Disconnect()
+
+	service, err := m.OpenService(serviceName)
+	if err == nil {
+		_, _ = service.Control(svc.Stop)
+		if err := service.Delete(); err != nil {
+			service.Close()
+			return fmt.Errorf("windriver: delete service %s: %w", serviceName, err)
+		}
+		service.Close()
+	} else if !errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+		return fmt.Errorf("windriver: open service %s: %w", serviceName, err)
+	}
+
+	if driverPath != "" {
+		if err := os.Remove(driverPath); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("windriver: remove driver %s: %w", driverPath, err)
+		}
+	}
+	return removeOwnership()
+}
+
+func ownershipPath() (string, error) {
+	root := os.Getenv("ProgramData")
+	if root == "" {
+		root = os.Getenv("ALLUSERSPROFILE")
+	}
+	if root == "" {
+		return "", errors.New("windriver: ProgramData is not set")
+	}
+	return filepath.Join(root, "ykVera", "driver-owned.json"), nil
+}
+
+func writeOwnership(opts Options) error {
+	path, err := ownershipPath()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("windriver: create ownership directory: %w", err)
+	}
+	data, err := json.MarshalIndent(ownership{
+		Service:      opts.ServiceName,
+		DriverPath:   opts.DriverPath,
+		Version:      fmt.Sprintf("0x%04x", winioctl.SupportedDriverVersion),
+		InstalledUTC: time.Now().UTC().Format(time.RFC3339),
+	}, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, append(data, '\n'), 0o644); err != nil {
+		return fmt.Errorf("windriver: write ownership marker: %w", err)
+	}
+	return nil
+}
+
+func readOwnership() (ownership, bool, error) {
+	path, err := ownershipPath()
+	if err != nil {
+		return ownership{}, false, err
+	}
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return ownership{}, false, nil
+	}
+	if err != nil {
+		return ownership{}, false, err
+	}
+	var own ownership
+	if err := json.Unmarshal(data, &own); err != nil {
+		return ownership{}, false, fmt.Errorf("windriver: parse ownership marker: %w", err)
+	}
+	return own, true, nil
+}
+
+func removeOwnership() error {
+	path, err := ownershipPath()
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("windriver: remove ownership marker: %w", err)
 	}
 	return nil
 }

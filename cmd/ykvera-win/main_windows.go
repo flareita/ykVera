@@ -28,6 +28,8 @@ Usage:
   ykvera-win status
   ykvera-win create          [flags] FILE
   ykvera-win change-password [flags] FILE
+  ykvera-win install-driver  [-driver PATH]
+  ykvera-win uninstall-driver
 
 Mount flags:
   -drive D        drive letter (default: first free)
@@ -83,6 +85,10 @@ func main() {
 		err = cmdCreate(os.Args[2:])
 	case "change-password", "passwd", "change":
 		err = cmdChangePassword(os.Args[2:])
+	case "install-driver":
+		err = cmdInstallDriver(os.Args[2:])
+	case "uninstall-driver":
+		err = cmdUninstallDriver(os.Args[2:])
 	case "-h", "--help", "help":
 		fmt.Print(usage)
 	default:
@@ -208,6 +214,44 @@ func cmdList() error {
 	for _, volume := range volumes {
 		fmt.Printf("%-5s %-12s %s\n", volume.DriveLetter, volume.Label, volume.Volume)
 	}
+	return nil
+}
+
+func cmdInstallDriver(args []string) error {
+	fs := flag.NewFlagSet("install-driver", flag.ExitOnError)
+	driverPath := fs.String("driver", "", "path to veracrypt.sys")
+	fs.Parse(args)
+	if len(fs.Args()) != 0 {
+		fs.Usage()
+		return errors.New("install-driver takes no positional arguments")
+	}
+	status, err := windriver.EnsureLoaded(windriver.Options{SourcePath: *driverPath})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("driver running, version 0x%04x (service %s)\n", status.Version, status.ServiceName)
+	return nil
+}
+
+func cmdUninstallDriver(args []string) error {
+	fs := flag.NewFlagSet("uninstall-driver", flag.ExitOnError)
+	fs.Parse(args)
+	if len(fs.Args()) != 0 {
+		fs.Usage()
+		return errors.New("uninstall-driver takes no arguments")
+	}
+	owned, err := windriver.Owned()
+	if err != nil {
+		return err
+	}
+	if !owned {
+		fmt.Println("No ykVera-owned driver to remove.")
+		return nil
+	}
+	if err := windriver.UninstallOwned(); err != nil {
+		return err
+	}
+	fmt.Println("Removed the ykVera-owned driver.")
 	return nil
 }
 
