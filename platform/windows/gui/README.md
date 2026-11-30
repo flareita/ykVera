@@ -12,8 +12,9 @@ go build -trimpath -ldflags "-s -w -H=windowsgui" -o ..\..\..\dist\ykVera.exe .
 On a non-Windows host the package is excluded by its `//go:build windows`
 constraint.
 
-The GUI currently probes for `System32\drivers\veracrypt.sys` and for a
-`ykvera-helper.exe` next to the executable. The action buttons only log that
-they are not implemented yet. The next step is to import the Go core
-(`internal/vc`, `internal/yk`, `internal/winioctl`) and call it directly, so no
-separate JSON helper is needed on Windows.
+The GUI imports `ykvera/internal/windriver` through a `replace` directive and
+reports the `veracrypt` service state and driver version. The Windows YubiKey
+HID transport lives in `internal/yk/hid_windows.go`; the action buttons still
+only log that they are not implemented. The next step is to call
+`internal/winioctl` for mount/unmount from the GUI, so no separate JSON helper
+is needed.

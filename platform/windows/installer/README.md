@@ -9,8 +9,9 @@ The first installer will:
 - reuse an existing VeraCrypt service instead of replacing it;
 - remove only the files it owns on uninstall.
 
-Use WiX v4/v5 or Inno Setup. The service step must be a custom action that calls
-`CreateService`/`StartService` (or `sc.exe create/start`), mirroring VeraCrypt's
-`DoDriverInstall()`. The INF and catalog are not required to start the service.
+Use WiX v4/v5 or Inno Setup. The service step should invoke a small helper that
+calls `windriver.EnsureLoaded`, which verifies the pinned driver, reuses an
+existing service or creates `veracrypt` as a kernel driver, starts it and checks
+the version. The INF and catalog are not required to start the service.
 
 Not part of the current scaffold.

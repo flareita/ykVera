@@ -11,6 +11,8 @@ import (
 
 	"github.com/rodrigocfd/windigo/co"
 	"github.com/rodrigocfd/windigo/ui"
+
+	"ykvera/internal/windriver"
 )
 
 func main() {
@@ -184,6 +186,17 @@ func (a *app) refresh() {
 	driver := "not installed"
 	if _, err := os.Stat(driverPath()); err == nil {
 		driver = "driver file present"
+	}
+
+	if status, err := windriver.Query(""); err == nil {
+		switch {
+		case status.Running:
+			driver = fmt.Sprintf("running (driver 0x%04x)", status.Version)
+		case status.ServiceExists:
+			driver = "service installed, not running"
+		}
+	} else {
+		a.logf("Driver service query: %v", err)
 	}
 
 	helper := "not found"

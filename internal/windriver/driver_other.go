@@ -1,0 +1,18 @@
+//go:build !windows
+
+package windriver
+
+// EnsureLoaded is only implemented on Windows.
+func EnsureLoaded(Options) (Status, error) {
+	return Status{}, ErrUnsupported
+}
+
+// Query is only implemented on Windows.
+func Query(string) (Status, error) {
+	return Status{}, ErrUnsupported
+}
+
+// Uninstall is only implemented on Windows.
+func Uninstall(string, bool) error {
+	return ErrUnsupported
+}

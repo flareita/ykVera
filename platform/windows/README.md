@@ -6,8 +6,14 @@ Status: early scaffold on the `ykVera-win` branch.
 
 - `gui/` — native Win32 GUI in Go, using `github.com/rodrigocfd/windigo`.
   No .NET, no CGo, no web view.
-- The GUI will import the existing Go core (`internal/vc`, `internal/yk`) and a
-  new `internal/winioctl` directly, so there is no JSON helper on Windows.
+- `internal/winioctl` — packed `MOUNT_STRUCT`/`MOUNT_LIST_STRUCT` encoding and
+  the VeraCrypt IOCTLs (mount, unmount, list, driver version).
+- `internal/windriver` — verifies the pinned driver hash, reuses an existing
+  `veracrypt` service or installs the driver as a kernel service, starts it and
+  checks its version.
+- `internal/yk/hid_windows.go` — pure Win32 HID transport for the YubiKey OTP
+  interface (CfgMgr32 enumeration, `HidD_*` feature reports).
+- The GUI imports those packages directly; there is no JSON helper on Windows.
 - The unmodified, signed `veracrypt.sys` is installed as a kernel service named
   `veracrypt`. It exposes a virtual disk; Windows mounts exFAT/NTFS with its own
   filesystem drivers.
@@ -67,13 +73,20 @@ No INF, catalog, filter registration or reboot is needed for file-hosted
 volumes; VeraCrypt's own installer does the same. If VeraCrypt is already
 installed, reuse its service and version instead of replacing it.
 
+## Current status
+
+- Pinned driver download, hash verification and extraction: done.
+- `internal/winioctl`: mount/unmount/list/version encoding and tests: done.
+- `internal/windriver`: service detection, install/start, pinned hash check: done.
+- `internal/yk` Windows HID transport: done (compile-checked, not yet tested on hardware).
+- GUI: native Win32 window with driver status, volume list and log: scaffold.
+
 ## Not implemented yet
 
-- `internal/winioctl` (`MOUNT_STRUCT`, IOCTL codes, mount/unmount/list).
-- Windows YubiKey HID transport.
-- GUI actions, secure passphrase fields and real volume list.
+- Wiring mount/unmount, create and change-password actions to the GUI and CLI.
+- Secure passphrase fields and real volume list in the GUI.
 - Installer/service custom action and uninstall/ownership tracking.
-- Windows 10/11 x64 and ARM64 integration tests.
+- Windows 10/11 x64 and ARM64 integration tests with real YubiKeys and volumes.
 
 ## Licensing
 
