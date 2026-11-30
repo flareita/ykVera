@@ -75,6 +75,7 @@ final class AppModel: ObservableObject {
     @Published var createQuick = false
     @Published var createNoFormat = false
     @Published var createPassphrase = ""
+    @Published var createPassphraseConfirm = ""
 
     // Change-password sheet
     @Published var showChange = false
@@ -87,6 +88,7 @@ final class AppModel: ObservableObject {
     private var runner: HelperRunner?
     private var refreshTask: Task<Void, Never>?
     private var activeObserver: NSObjectProtocol?
+    private var openObserver: NSObjectProtocol?
     private var presenceCheckInFlight = false
     private let logURL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Logs/ykVera.log")
@@ -99,6 +101,10 @@ final class AppModel: ObservableObject {
 
     var createPathExists: Bool {
         !createPath.isEmpty && FileManager.default.fileExists(atPath: createPath)
+    }
+
+    var createPassphrasesMatch: Bool {
+        createPassphrase == createPassphraseConfirm
     }
 
     private func normalized(_ path: String) -> String {
@@ -116,12 +122,17 @@ final class AppModel: ObservableObject {
         recheckPermissions()
         startAutoRefresh()
         refresh()
+        installOpenObserver()
+        consumePendingOpen()
     }
 
     deinit {
         refreshTask?.cancel()
         if let activeObserver {
             NotificationCenter.default.removeObserver(activeObserver)
+        }
+        if let openObserver {
+            NotificationCenter.default.removeObserver(openObserver)
         }
     }
 
@@ -146,6 +157,35 @@ final class AppModel: ObservableObject {
                 self?.refreshQuietly()
             }
         }
+    }
+
+    func openVolume(_ url: URL) {
+        guard !url.hasDirectoryPath else { return }
+        volumePath = url.path
+        errorMessage = nil
+        showMount = true
+        NSApplication.shared.activate(ignoringOtherApps: true)
+    }
+
+    private func installOpenObserver() {
+        guard openObserver == nil else { return }
+        openObserver = NotificationCenter.default.addObserver(
+            forName: .ykVeraOpenVolume,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let url = note.object as? URL else { return }
+            Task { @MainActor in
+                AppDelegate.pendingOpenURL = nil
+                self?.openVolume(url)
+            }
+        }
+    }
+
+    private func consumePendingOpen() {
+        guard let url = AppDelegate.pendingOpenURL else { return }
+        AppDelegate.pendingOpenURL = nil
+        openVolume(url)
     }
 
     func refreshQuietly() {
@@ -302,6 +342,7 @@ final class AppModel: ObservableObject {
             createPath = candidate.path
         }
         createPassphrase = passphrase
+        createPassphraseConfirm = passphrase
         showCreate = true
     }
 
@@ -363,6 +404,10 @@ final class AppModel: ObservableObject {
         }
         guard let size = createSizeBytes() else { return }
         guard let pimValue = parsePIM() else { return }
+        guard createPassphrasesMatch else {
+            fail("The passphrases do not match.")
+            return
+        }
         let request = GuiRequest(
             action: "create",
             file: createPath,

@@ -88,6 +88,8 @@ open dist/ykVera.app
 
 The DMG contains `ykVera.app` and an `Applications` link: open it, then drag the app to Applications. Build and sign the app first, the DMG copies that exact bundle.
 
+Drag a `.hc`, `.tc` or `.vc` volume onto the open window, or choose ykVera in Finder's **Open With**, to open the Mount sheet with the path already filled.
+
 Without a maintainer keychain, the build signs the app ad-hoc. That needs no keychain and no password, but:
 
 - The first time you use the app, macOS asks for Input Monitoring, and for Network Volumes when you create or mount a volume. Grant both in System Settings → Privacy & Security, then restart the app.

@@ -12,7 +12,8 @@ A small native macOS front end for ykvera. The app talks to the YubiKey over IOK
 - A dashboard with the status, the mounted volumes, a log and one row of action buttons: **Create…**, **Mount**, **Change password…** and **Permissions…**.
 - The three operation buttons open sheets with their fields and close when they succeed. A small circular-arrow button next to **Quit** refreshes the mounted-volume list, the app also refreshes automatically.
 - Refreshes are silent and the log pane has a fixed height with internal scrolling, so new lines do not resize the window.
-- Passphrases are typed into secure fields and are not written to disk.
+- Drag a volume onto the window, or use Finder's **Open With**, to open the Mount sheet with the file path filled in.
+- Passphrases are typed into secure fields and are not written to disk. Create asks for the passphrase twice and has an eye button to reveal it; the Create button stays disabled until the two values match.
 - Create defaults to exFAT, because a bare APFS container may not mount.
 - Slot 1 is the default, slot 2 can be selected.
 - Errors and the permission state are logged to `~/Library/Logs/ykVera.log`.
