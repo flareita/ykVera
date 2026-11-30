@@ -300,7 +300,7 @@ The command is deliberately CLI-only and asks for an explicit `REVEAL` confirmat
 
 - real VeraCrypt volumes from cryptsetup's test suite, and a TrueCrypt Twofish volume (`internal/vc/testdata`),
 - wrong password and wrong PIM,
-- create, reopen, unaligned writes, and fallback to the backup header,
+- create, reopen, unaligned writes, fallback to the backup header, and refusal to overwrite an existing file,
 - rekey: changing the password and PIM, rotating the salt, repairing a damaged primary header, adopting a volume,
 - the YubiKey protocol against a simulated key, including the touch wait,
 - `hdiutil` plist parsing,

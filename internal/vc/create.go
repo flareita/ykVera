@@ -2,6 +2,7 @@ package vc
 
 import (
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -65,6 +66,9 @@ func Create(path string, opt CreateOptions, pass PasswordFunc) (err error) {
 
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("vc: refusing to overwrite existing file %q", path)
+		}
 		return err
 	}
 	defer func() {

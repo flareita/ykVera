@@ -289,6 +289,11 @@ func cmdCreate(args []string) error {
 		return err
 	}
 	path := pos[0]
+	if _, err := os.Lstat(path); err == nil {
+		return fmt.Errorf("refusing to overwrite existing file %q", path)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 
 	fn, done, err := k.passwordFunc(true)
 	if err != nil {

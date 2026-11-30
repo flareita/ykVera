@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"golang.org/x/crypto/pbkdf2"
@@ -162,6 +163,33 @@ func TestOpenStockTwofishVolume(t *testing.T) {
 	}
 	if boot[510] != 0x55 || boot[511] != 0xAA || !bytes.Contains(boot[:0x60], []byte{0xBE, 0xBA, 0xAD, 0xDE}) {
 		t.Fatalf("Twofish-XTS decryption of sector 0 is wrong: % x", boot[:64])
+	}
+}
+
+func TestCreateDoesNotOverwriteExistingFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "existing.hc")
+	original := []byte("existing volume bytes, must not be touched")
+	if err := os.WriteFile(path, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	err := Create(path, CreateOptions{
+		Size:  2*HeaderGroupSize + MinDataSize,
+		Quick: true,
+	}, fixed("pw"))
+	if err == nil {
+		t.Fatal("Create succeeded on an existing file")
+	}
+	if !strings.Contains(err.Error(), "refusing to overwrite") {
+		t.Fatalf("error = %v, want a refusal to overwrite", err)
+	}
+
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, original) {
+		t.Fatal("Create modified an existing file")
 	}
 }
 

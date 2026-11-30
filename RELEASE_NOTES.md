@@ -12,6 +12,8 @@
   Finder's **Open With**, to open the Mount sheet with the path preset.
 - The shared passphrase is kept only in memory and is forgotten after about
   three minutes without use.
+- Creating a volume never overwrites an existing file. The app and CLI stop
+  and ask you to remove the old file explicitly.
 
 ## 1.0.0
 
