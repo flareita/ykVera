@@ -151,14 +151,51 @@ Never commit or share the keychain, a `.p12` backup of the identity, or the keyc
 
 ## YubiKey setup
 
-A volume's password depends on the secret in the key's slot. If the only key is lost, the volumes are lost too, unless you saved their recovery passwords offline. The safer setup puts the same secret on two keys:
+A volume's password depends on the secret in the key's slot. If the only key is lost, the volumes are lost too, unless you saved their recovery passwords offline. The safer setup puts the **same secret** on two keys.
+
+Generate the secret once, then program one key at a time. Two mistakes to avoid:
+
+- Do **not** run `ykman otp chalresp --generate` on the second key: it creates a different secret, and the backup will not open volumes created with the first key.
+- Do **not** run the programming command twice with the same key plugged in: it only overwrites the first key, and you still have no backup.
+
+### 1. YubiKey 1 (primary)
 
 ```sh
-SECRET=$(openssl rand -hex 20)          # keep it offline
-ykman otp chalresp --touch 1 "$SECRET"  # key 1
-ykman otp chalresp --touch 1 "$SECRET"  # key 2: swap the keys, then run it again
-unset SECRET
+SECRET=$(openssl rand -hex 20)   # keep it offline if you want to program a spare later
 ```
+
+Keep this terminal open: `$SECRET` lives only in this shell until YubiKey 2 is programmed.
+
+Plug in YubiKey 1 and program slot 1 (`ykman` asks before overwriting the slot):
+
+```sh
+ykman otp chalresp --touch 1 "$SECRET"
+```
+
+### 2. YubiKey 2 (backup)
+
+**Unplug YubiKey 1, plug in YubiKey 2**, and run the **same** command with the **same** `$SECRET` in the same shell:
+
+```sh
+ykman otp chalresp --touch 1 "$SECRET"
+```
+
+That is the part that is easy to get wrong: the command is identical, what changes is the physical key. If you run it again without swapping, you reprogram YubiKey 1.
+
+### Verify the backup
+
+A 64-byte challenge (the same size as a volume salt) must give identical responses on both keys. With YubiKey 1 inserted:
+
+```sh
+CHALLENGE=$(python3 -c 'print("00" * 64)')   # 64 zero bytes
+ykman otp calculate 1 "$CHALLENGE"
+```
+
+Swap to YubiKey 2 and run the second line again. The 40-hex responses must match. If they differ, the keys have different secrets and the backup will not open your volumes: reprogram both with the same secret.
+
+When they match, clear the secret from the shell (`unset SECRET`) — or write it down and keep it offline if you want to program a spare later.
+
+Notes:
 
 - `--touch` requires a tap on every unlock. Use it: without it, any program that can access the key's HID interface can unlock a volume without you touching the key.
 - Use the same options on both keys. The fixed-length and variable-length slot modes give different responses for the same challenge.
