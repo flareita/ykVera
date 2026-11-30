@@ -4,13 +4,13 @@
 
 ### Fixes
 
-- Stop showing "That file already exists" while a new volume is being
+- fix showing "That file already exists" while a new volume is being
   created. The warning is still shown when the chosen file genuinely exists.
 - Create now asks for the passphrase twice, validates that the two values
-  match, and lets you reveal either field with an eye button.
-- Drag a `.hc`, `.tc` or `.vc` volume onto the window, or open it with
-  Finder's **Open With**, to open the Mount sheet with the path preset.
-- The shared passphrase is kept only in memory and is forgotten after about
+  match and lets you reveal either field with an eye button.
+- Drag a `.hc`, `.tc` or `.vc` volume onto the window or open it with
+  Finder's **Open With**  to open the Mount sheet with the path preset.
+- The shared passphrase is kept only in memory and is cleared after about
   three minutes without use.
 - Creating a volume never overwrites an existing file. The app and CLI stop
   and ask you to remove the old file explicitly.
