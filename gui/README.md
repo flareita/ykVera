@@ -14,6 +14,7 @@ A small native macOS front end for ykvera. The app talks to the YubiKey over IOK
 - Refreshes are silent and the log pane has a fixed height with internal scrolling, so new lines do not resize the window.
 - Drag a volume onto the window, or use Finder's **Open With**, to open the Mount sheet with the file path filled in.
 - Passphrases are typed into secure fields and are not written to disk. Create asks for the passphrase twice and has an eye button to reveal it; the Create button stays disabled until the two values match.
+- The shared passphrase stays only in memory and is forgotten after about 3 minutes without use.
 - Create defaults to exFAT, because a bare APFS container may not mount.
 - Slot 1 is the default, slot 2 can be selected.
 - Errors and the permission state are logged to `~/Library/Logs/ykVera.log`.

@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import SwiftUI
+import Combine
 
 enum ChangeMode: String, CaseIterable, Identifiable {
     case keep
@@ -90,8 +91,21 @@ final class AppModel: ObservableObject {
     private var activeObserver: NSObjectProtocol?
     private var openObserver: NSObjectProtocol?
     private var presenceCheckInFlight = false
+    private var passphraseObserver: AnyCancellable?
+    private var passphraseLastUsed = Date.distantPast
+    private let passphraseLifetime: TimeInterval = 180
     private let logURL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Logs/ykVera.log")
+
+    init() {
+        passphraseObserver = $passphrase
+            .dropFirst()
+            .sink { [weak self] value in
+                Task { @MainActor in
+                    self?.notePassphrase(value)
+                }
+            }
+    }
 
     var selectedVolumeIsMounted: Bool {
         let path = normalized(volumePath)
@@ -188,8 +202,21 @@ final class AppModel: ObservableObject {
         openVolume(url)
     }
 
+    private func notePassphrase(_ value: String) {
+        passphraseLastUsed = value.isEmpty ? .distantPast : Date()
+    }
+
+    private func forgetExpiredPassphrase() {
+        guard !passphrase.isEmpty else { return }
+        guard Date().timeIntervalSince(passphraseLastUsed) >= passphraseLifetime else { return }
+        passphrase = ""
+        passphraseLastUsed = .distantPast
+        status = "Passphrase forgotten after 3 minutes."
+    }
+
     func refreshQuietly() {
         guard !busy else { return }
+        forgetExpiredPassphrase()
         updateYubiKeyPresence()
         run(GuiRequest(action: "list", slot: slot, pim: 0), quiet: true) { [weak self] event in
             self?.volumes = event.volumes ?? []
@@ -325,6 +352,9 @@ final class AppModel: ObservableObject {
     func openMount() {
         guard requireInputMonitoring() else { return }
         errorMessage = nil
+        if !passphrase.isEmpty {
+            passphraseLastUsed = Date()
+        }
         showMount = true
     }
 
@@ -368,6 +398,9 @@ final class AppModel: ObservableObject {
             return
         }
         guard let pimValue = parsePIM() else { return }
+        if !passphrase.isEmpty {
+            passphraseLastUsed = Date()
+        }
         let request = GuiRequest(
             action: "mount",
             file: volumePath,
