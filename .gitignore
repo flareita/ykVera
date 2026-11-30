@@ -31,3 +31,10 @@ GEMINI.md
 .roo/
 .specstory/
 .history/
+
+# Windows Go GUI build output.
+/platform/windows/gui/*.exe
+
+# Vendored VeraCrypt driver (populated by scripts/vendor-veracrypt-driver.py).
+/third_party/veracrypt-driver/*
+!/third_party/veracrypt-driver/README.md
