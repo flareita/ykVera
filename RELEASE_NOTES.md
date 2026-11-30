@@ -1,5 +1,16 @@
 # Release notes
 
+## 1.0.1
+
+### Fixes
+
+- Stop showing "That file already exists" while a new volume is being
+  created. The warning is still shown when the chosen file genuinely exists.
+- Create now asks for the passphrase twice, validates that the two values
+  match, and lets you reveal either field with an eye button.
+- Drag a `.hc`, `.tc` or `.vc` volume onto the window, or open it with
+  Finder's **Open With**, to open the Mount sheet with the path preset.
+
 ## 1.0.0
 
 First public release.
