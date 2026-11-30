@@ -306,6 +306,8 @@ The command is deliberately CLI-only and asks for an explicit `REVEAL` confirmat
 - `hdiutil` plist parsing,
 - CommonCrypto XTS output against the portable implementation (`go test ./internal/ccxts`).
 
+`bash scripts/test-passphrase.sh` compiles the real `AppModel` with a fake clock and checks that the in-memory passphrase expires after 180 seconds and that editing it restarts the timer. `python3 scripts/build-app.py` runs this integration test (and the helper line-reader test) before signing the app.
+
 ## Layout
 
 ```

@@ -137,6 +137,34 @@ def main() -> int:
     )
     run_quiet([str(test_runner), str(GUI / "helpertest" / "fake-helper.sh")])
 
+    # Integration test: the real AppModel must expire the shared passphrase
+    # after the configured lifetime, and restart the timer when it is edited.
+    passphrase_test = build_dir / "yk-passphrase-test"
+    run_quiet(
+        [
+            swift,
+            "-O",
+            "-parse-as-library",
+            "-target",
+            target,
+            "-o",
+            str(passphrase_test),
+            "gui/AppModel.swift",
+            "gui/HelperRunner.swift",
+            "gui/YubiKeyHID.swift",
+            "gui/modeltest/PassphraseIntegrationTest.swift",
+            "-framework",
+            "SwiftUI",
+            "-framework",
+            "AppKit",
+            "-framework",
+            "IOKit",
+            "-framework",
+            "Foundation",
+        ]
+    )
+    run_quiet([str(passphrase_test)])
+
     # Build the helper after Swift: swiftc clears the directory containing its
     # -o path when that path is inside an app bundle.
     # Use a distinct name: macOS volumes are case-insensitive, so "ykvera" and

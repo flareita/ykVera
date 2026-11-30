@@ -1,7 +1,10 @@
 import Foundation
 import AppKit
 import SwiftUI
-import Combine
+
+extension Notification.Name {
+    static let ykVeraOpenVolume = Notification.Name("ykVeraOpenVolume")
+}
 
 enum ChangeMode: String, CaseIterable, Identifiable {
     case keep
@@ -47,7 +50,9 @@ final class AppModel: ObservableObject {
     @Published var volumePath = ""
     @Published var slot = 1
     @Published var pim = "0"
-    @Published var passphrase = ""
+    @Published var passphrase = "" {
+        didSet { notePassphrase(passphrase) }
+    }
     @Published var readonly = false
 
     // Status
@@ -91,20 +96,15 @@ final class AppModel: ObservableObject {
     private var activeObserver: NSObjectProtocol?
     private var openObserver: NSObjectProtocol?
     private var presenceCheckInFlight = false
-    private var passphraseObserver: AnyCancellable?
     private var passphraseLastUsed = Date.distantPast
-    private let passphraseLifetime: TimeInterval = 180
+    private let passphraseLifetime: TimeInterval
+    private let now: () -> Date
     private let logURL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Logs/ykVera.log")
 
-    init() {
-        passphraseObserver = $passphrase
-            .dropFirst()
-            .sink { [weak self] value in
-                Task { @MainActor in
-                    self?.notePassphrase(value)
-                }
-            }
+    init(passphraseLifetime: TimeInterval = 180, now: @escaping () -> Date = Date.init) {
+        self.passphraseLifetime = passphraseLifetime
+        self.now = now
     }
 
     var selectedVolumeIsMounted: Bool {
@@ -203,12 +203,14 @@ final class AppModel: ObservableObject {
     }
 
     private func notePassphrase(_ value: String) {
-        passphraseLastUsed = value.isEmpty ? .distantPast : Date()
+        passphraseLastUsed = value.isEmpty ? .distantPast : now()
     }
 
-    private func forgetExpiredPassphrase() {
+    /// Internal so the integration test can drive the same timeout check that
+    /// the dashboard poll uses.
+    func forgetExpiredPassphraseIfNeeded() {
         guard !passphrase.isEmpty else { return }
-        guard Date().timeIntervalSince(passphraseLastUsed) >= passphraseLifetime else { return }
+        guard now().timeIntervalSince(passphraseLastUsed) >= passphraseLifetime else { return }
         passphrase = ""
         passphraseLastUsed = .distantPast
         status = "Passphrase forgotten after 3 minutes."
@@ -216,7 +218,7 @@ final class AppModel: ObservableObject {
 
     func refreshQuietly() {
         guard !busy else { return }
-        forgetExpiredPassphrase()
+        forgetExpiredPassphraseIfNeeded()
         updateYubiKeyPresence()
         run(GuiRequest(action: "list", slot: slot, pim: 0), quiet: true) { [weak self] event in
             self?.volumes = event.volumes ?? []
@@ -353,7 +355,7 @@ final class AppModel: ObservableObject {
         guard requireInputMonitoring() else { return }
         errorMessage = nil
         if !passphrase.isEmpty {
-            passphraseLastUsed = Date()
+            passphraseLastUsed = now()
         }
         showMount = true
     }
@@ -399,7 +401,7 @@ final class AppModel: ObservableObject {
         }
         guard let pimValue = parsePIM() else { return }
         if !passphrase.isEmpty {
-            passphraseLastUsed = Date()
+            passphraseLastUsed = now()
         }
         let request = GuiRequest(
             action: "mount",

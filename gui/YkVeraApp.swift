@@ -12,10 +12,6 @@ enum Brand {
     static let orange = Color.orange
 }
 
-extension Notification.Name {
-    static let ykVeraOpenVolume = Notification.Name("ykVeraOpenVolume")
-}
-
 final class AppDelegate: NSObject, NSApplicationDelegate {
     static var pendingOpenURL: URL?
 
