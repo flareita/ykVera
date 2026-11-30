@@ -1,0 +1,63 @@
+# Release notes
+
+## 1.0.0
+
+First public release.
+
+### Highlights
+
+- macOS app and `ykvera` CLI to create, mount, and change VeraCrypt volumes
+  unlocked by a YubiKey (HMAC-SHA1 challenge-response) instead of a typed
+  password.
+- The resulting files are ordinary VeraCrypt volumes. A volume created by
+  ykvera was opened successfully with **VeraCrypt on Windows**.
+- AES, Serpent, or Twofish in XTS mode, with PBKDF2-HMAC-SHA512 and an optional
+  PIM.
+- exFAT by default, so a volume can be used on macOS, Windows, and Linux, HFS+
+  and APFS are also available (a bare APFS container may not mount through
+  `hdiutil`).
+- Adopt an existing VeraCrypt volume, change the password/PIM without
+  re-encrypting the data, and print the recovery password with the CLI-only
+  `show-password` command.
+- FUSE-T is bundled and linked statically: no macFUSE kernel extension to
+  install.
+
+### Security note: use a passphrase
+
+The passphrase is optional but recommended. The YubiKey is something you have, 
+the passphrase is something you know. If the key is stolen and the volume has
+no passphrase, whoever has the key and the volume can decrypt it. With a
+passphrase, both are required. Use a strong one: the KDF slows guessing but
+does not save you from a short passphrase.
+
+### Why there is a GUI
+
+ykvera started as a command-line tool. On macOS, talking to the YubiKey's HID
+interface requires **Input Monitoring**, which also allows reading the keyboard.
+Granting that to a terminal would extend the permission to every program
+started from that terminal. The app owns the HID interface instead, so the
+permission is scoped to ykVera. The CLI remains available for recovery and
+scripting, commands that touch the key need Input Monitoring on the terminal.
+
+### Compatibility and verification
+
+- A ykvera-created volume was opened with stock VeraCrypt on Windows.
+- The test suite opens real VeraCrypt and TrueCrypt volumes and checks
+  creation, rekeying, adoption, and backup-header fallback (`go test ./...`).
+- Requires macOS 13 or later.
+
+### Known limitations
+
+- macOS only, Linux is not implemented yet.
+- No in-place encryption of existing plaintext: create a volume and copy the
+  data in.
+- No hidden volumes, keyfiles, TrueCrypt mode, cascades, other hashes, or
+  Argon2.
+- Volumes with sector sizes other than 512 bytes are not supported.
+- Builds without a maintainer signing identity are ad-hoc signed, so macOS asks
+  for Input Monitoring and Network Volumes again after each rebuild.
+
+### License
+
+Apache License 2.0. Third-party notices and the full license texts are in
+`THIRD_PARTY_NOTICES.md` and `LICENSES/`.

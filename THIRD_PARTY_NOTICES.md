@@ -36,14 +36,14 @@ not redistributed with ykvera.
 
 `third_party/cgofuse` is a fork of cgofuse v1.6.0. The changes are limited to
 linking FUSE-T statically on macOS (`fuse/host_cgo.go` and
-`fuse/static_darwin.c`). It remains under the MIT license; see
+`fuse/static_darwin.c`). It remains under the MIT license, see
 `LICENSES/MIT-cgofuse.txt`.
 
 ## FUSE-T
 
 ykvera links FUSE-T's `libfuse-t.a` statically and embeds its `go-nfsv4`
 mount program, so users do not install FUSE-T or macFUSE. The files come from
-the official FUSE-T 1.2.9 installer and are not tracked by git;
+the official FUSE-T 1.2.9 installer and are not tracked by git,
 `scripts/vendor-fuse-t.sh` populates `third_party/fuse-t`.
 
 FUSE-T is free for non-commercial use. Commercial use, or bundling it with
