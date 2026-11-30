@@ -1,0 +1,183 @@
+package winmount
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"ykvera/internal/winioctl"
+)
+
+type fakeDriver struct {
+	mounted   winioctl.MountOptions
+	unmounted int
+	forced    bool
+	volumes   []winioctl.Volume
+	mountErr  error
+}
+
+func (f *fakeDriver) Mount(opts winioctl.MountOptions) (winioctl.MountResult, error) {
+	f.mounted = opts
+	f.mounted.Password = append([]byte(nil), opts.Password...)
+	if f.mountErr != nil {
+		return winioctl.MountResult{}, f.mountErr
+	}
+	return winioctl.MountResult{DriveNo: opts.DriveNo}, nil
+}
+
+func (f *fakeDriver) Unmount(driveNo int, force bool) error {
+	f.unmounted = driveNo
+	f.forced = force
+	return nil
+}
+
+func (f *fakeDriver) List() ([]winioctl.Volume, error) {
+	return f.volumes, nil
+}
+
+func volumeFile(t *testing.T) (string, []byte) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "vault.hc")
+	salt := bytes.Repeat([]byte{0x42}, 64)
+	if err := os.WriteFile(path, append(salt, bytes.Repeat([]byte{0x00}, 512)...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path, salt
+}
+
+func TestMountAutoDrive(t *testing.T) {
+	path, salt := volumeFile(t)
+	driver := &fakeDriver{
+		volumes: []winioctl.Volume{
+			{DriveNo: 0}, {DriveNo: 1}, {DriveNo: 2},
+		},
+	}
+	var gotSalt []byte
+	const expectedPassword = "40-characters-of-hex-response"
+
+	result, err := Mount(Options{
+		Path:     path,
+		PIM:      17,
+		DriveNo:  -1,
+		ReadOnly: true,
+		Label:    "Vault",
+		Driver:   driver,
+		PasswordFunc: func(got []byte) ([]byte, error) {
+			gotSalt = append([]byte(nil), got...)
+			return []byte(expectedPassword), nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.DriveNo != 3 || result.DriveLetter != "D:" {
+		t.Errorf("result = %+v", result)
+	}
+	if !bytes.Equal(gotSalt, salt) {
+		t.Errorf("challenge salt = %x, want %x", gotSalt, salt)
+	}
+	if driver.mounted.Path != path || driver.mounted.PIM != 17 || driver.mounted.DriveNo != 3 ||
+		!driver.mounted.ReadOnly || driver.mounted.Label != "Vault" {
+		t.Errorf("mount options = %+v", driver.mounted)
+	}
+	if string(driver.mounted.Password) != expectedPassword {
+		t.Errorf("driver password = %q", driver.mounted.Password)
+	}
+}
+
+func TestMountExplicitDrive(t *testing.T) {
+	path, _ := volumeFile(t)
+	driver := &fakeDriver{}
+
+	result, err := Mount(Options{
+		Path:         path,
+		DriveNo:      9,
+		PasswordFunc: func([]byte) ([]byte, error) { return []byte("pw"), nil },
+		Driver:       driver,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.DriveNo != 9 || result.DriveLetter != "J:" {
+		t.Errorf("result = %+v", result)
+	}
+	if driver.mounted.DriveNo != 9 {
+		t.Errorf("driver drive = %d", driver.mounted.DriveNo)
+	}
+}
+
+func TestMountErrors(t *testing.T) {
+	path, _ := volumeFile(t)
+	driver := &fakeDriver{}
+
+	cases := []struct {
+		name string
+		opts Options
+	}{
+		{"empty path", Options{Driver: driver, PasswordFunc: func([]byte) ([]byte, error) { return nil, nil }}},
+		{"nil password func", Options{Path: path, Driver: driver}},
+		{"nil driver", Options{Path: path, PasswordFunc: func([]byte) ([]byte, error) { return nil, nil }}},
+	}
+	for _, c := range cases {
+		if _, err := Mount(c.opts); err == nil {
+			t.Errorf("%s: expected error", c.name)
+		}
+	}
+
+	if _, err := Mount(Options{
+		Path:         filepath.Join(t.TempDir(), "missing"),
+		PasswordFunc: func([]byte) ([]byte, error) { return nil, nil },
+		Driver:       driver,
+	}); err == nil {
+		t.Error("missing file: expected error")
+	}
+
+	short := filepath.Join(t.TempDir(), "short")
+	if err := os.WriteFile(short, []byte("too short"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Mount(Options{
+		Path:         short,
+		PasswordFunc: func([]byte) ([]byte, error) { return nil, nil },
+		Driver:       driver,
+	}); err == nil {
+		t.Error("short file: expected error")
+	}
+
+	if _, err := Mount(Options{
+		Path:         path,
+		PasswordFunc: func([]byte) ([]byte, error) { return nil, errors.New("no key") },
+		Driver:       driver,
+	}); err == nil {
+		t.Error("password error: expected error")
+	}
+}
+
+func TestNoFreeDrive(t *testing.T) {
+	var volumes []winioctl.Volume
+	for i := 0; i < 26; i++ {
+		volumes = append(volumes, winioctl.Volume{DriveNo: i})
+	}
+	if _, err := nextFreeDrive(&fakeDriver{volumes: volumes}); err == nil {
+		t.Fatal("expected no free drive error")
+	}
+}
+
+func TestUnmountAndList(t *testing.T) {
+	driver := &fakeDriver{volumes: []winioctl.Volume{{DriveNo: 4}}}
+	if err := Unmount(driver, 4, true); err != nil {
+		t.Fatal(err)
+	}
+	if driver.unmounted != 4 || !driver.forced {
+		t.Errorf("unmount = %d force=%v", driver.unmounted, driver.forced)
+	}
+	vols, err := List(driver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(vols) != 1 || vols[0].DriveNo != 4 {
+		t.Errorf("volumes = %+v", vols)
+	}
+}

@@ -46,16 +46,23 @@ Prerequisites: Go 1.27.1, Python 3, and 7-Zip or msitools for MSI extraction
 
 ```powershell
 python scripts\vendor-veracrypt-driver.py --arch x64
-cd platform\windows\gui
+
+cd cmd\ykvera-win
+go build -trimpath -ldflags "-s -w" -o ..\..\dist\ykvera-win.exe .
+
+cd ..\..\platform\windows\gui
 go mod tidy
 go build -trimpath -ldflags "-s -w -H=windowsgui" -o ..\..\..\dist\ykVera.exe .
 ```
 
-Or:
+Or build both binaries and stage the driver:
 
 ```powershell
 powershell -File scripts\build-windows.ps1 -Arch x64
 ```
+
+The script writes `dist\ykVera.exe`, `dist\ykvera-win.exe` and
+`dist\driver\veracrypt.sys` plus its license notices.
 
 ## Driver loading (next step)
 
@@ -79,11 +86,28 @@ installed, reuse its service and version instead of replacing it.
 - `internal/winioctl`: mount/unmount/list/version encoding and tests: done.
 - `internal/windriver`: service detection, install/start, pinned hash check: done.
 - `internal/yk` Windows HID transport: done (compile-checked, not yet tested on hardware).
+- `internal/winmount`: salt read, password derivation, drive selection and IOCTL bridge: done.
+- `cmd/ykvera-win`: `mount`, `unmount`, `list`, `status` for the Windows driver.
 - GUI: native Win32 window with driver status, volume list and log: scaffold.
+
+## Usage
+
+```powershell
+# elevated, first run installs/starts the pinned driver
+.\dist\ykvera-win.exe mount -passphrase -ro C:\vault.hc
+
+.\dist\ykvera-win.exe list
+.\dist\ykvera-win.exe unmount D:
+.\dist\ykvera-win.exe status
+```
+
+`-driver PATH` overrides the default `dist\driver\veracrypt.sys` lookup;
+`-no-install` uses an already running driver.
 
 ## Not implemented yet
 
-- Wiring mount/unmount, create and change-password actions to the GUI and CLI.
+- Wiring mount/unmount, create and change-password actions to the GUI.
+- Create/change-password in `ykvera-win` (the shared Go core is ready).
 - Secure passphrase fields and real volume list in the GUI.
 - Installer/service custom action and uninstall/ownership tracking.
 - Windows 10/11 x64 and ARM64 integration tests with real YubiKeys and volumes.

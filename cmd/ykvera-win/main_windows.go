@@ -1,0 +1,247 @@
+//go:build windows
+
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"golang.org/x/term"
+
+	"ykvera/internal/windriver"
+	"ykvera/internal/winioctl"
+	"ykvera/internal/winmount"
+	"ykvera/internal/yk"
+)
+
+const usage = `ykvera-win - Windows driver front end for ykvera
+
+Usage:
+  ykvera-win mount   [flags] FILE
+  ykvera-win unmount [-force] DRIVE
+  ykvera-win list
+  ykvera-win status
+
+Mount flags:
+  -drive D        drive letter (default: first free)
+  -slot N         YubiKey slot (default 1)
+  -pim N          VeraCrypt PIM (default 0)
+  -passphrase     ask for an additional passphrase
+  -ro             mount read-only
+  -label NAME     volume label
+  -backup         open with the backup header
+  -driver PATH    path to the pinned veracrypt.sys
+  -no-install     do not install/start the driver, use the running one
+`
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	}
+
+	var err error
+	switch os.Args[1] {
+	case "mount":
+		err = cmdMount(os.Args[2:])
+	case "unmount":
+		err = cmdUnmount(os.Args[2:])
+	case "list", "ls":
+		err = cmdList()
+	case "status":
+		err = cmdStatus()
+	case "-h", "--help", "help":
+		fmt.Print(usage)
+	default:
+		fmt.Fprintf(os.Stderr, "unknown command %q\n\n%s", os.Args[1], usage)
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "ykvera-win:", err)
+		os.Exit(1)
+	}
+}
+
+func cmdMount(args []string) error {
+	fs := flag.NewFlagSet("mount", flag.ExitOnError)
+	drive := fs.String("drive", "", "drive letter (default: first free)")
+	slot := fs.Int("slot", 1, "YubiKey slot (1 or 2)")
+	pim := fs.Int("pim", 0, "VeraCrypt PIM")
+	passphrase := fs.Bool("passphrase", false, "ask for an additional passphrase")
+	readOnly := fs.Bool("ro", false, "mount read-only")
+	label := fs.String("label", "", "volume label")
+	backup := fs.Bool("backup", false, "open with the backup header")
+	driverPath := fs.String("driver", "", "path to veracrypt.sys")
+	noInstall := fs.Bool("no-install", false, "use the running driver")
+	fs.Parse(args)
+
+	pos := fs.Args()
+	if len(pos) != 1 {
+		fs.Usage()
+		return errors.New("need exactly one FILE")
+	}
+	if *slot != 1 && *slot != 2 {
+		return fmt.Errorf("slot must be 1 or 2, got %d", *slot)
+	}
+	if *pim < 0 {
+		return fmt.Errorf("PIM must not be negative")
+	}
+
+	driveNo, err := parseDrive(*drive)
+	if err != nil {
+		return err
+	}
+	abs, err := filepath.Abs(pos[0])
+	if err != nil {
+		return err
+	}
+
+	var phrase []byte
+	if *passphrase {
+		phrase, err = readSecret("Passphrase: ")
+		if err != nil {
+			return err
+		}
+		defer clear(phrase)
+	}
+
+	if !*noInstall {
+		status, err := windriver.EnsureLoaded(windriver.Options{SourcePath: *driverPath})
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "driver: running, version 0x%04x\n", status.Version)
+	}
+
+	driver, err := winioctl.Open()
+	if err != nil {
+		return err
+	}
+	defer driver.Close()
+
+	result, err := winmount.Mount(winmount.Options{
+		Path:            abs,
+		PasswordFunc:    yubiKeyPassword(*slot, phrase),
+		PIM:             *pim,
+		DriveNo:         driveNo,
+		ReadOnly:        *readOnly,
+		Label:           *label,
+		UseBackupHeader: *backup,
+		Driver:          driver,
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Mounted %s at %s\n", abs, result.DriveLetter)
+	return nil
+}
+
+func cmdUnmount(args []string) error {
+	fs := flag.NewFlagSet("unmount", flag.ExitOnError)
+	force := fs.Bool("force", false, "detach even if files are open")
+	fs.Parse(args)
+
+	pos := fs.Args()
+	if len(pos) != 1 {
+		fs.Usage()
+		return errors.New("need exactly one DRIVE")
+	}
+	driveNo, err := parseDrive(pos[0])
+	if err != nil {
+		return err
+	}
+
+	driver, err := winioctl.Open()
+	if err != nil {
+		return err
+	}
+	defer driver.Close()
+
+	if err := winmount.Unmount(driver, driveNo, *force); err != nil {
+		return err
+	}
+	fmt.Printf("Unmounted %s\n", strings.ToUpper(string(rune('A'+driveNo)))+":")
+	return nil
+}
+
+func cmdList() error {
+	driver, err := winioctl.Open()
+	if err != nil {
+		return err
+	}
+	defer driver.Close()
+
+	volumes, err := winmount.List(driver)
+	if err != nil {
+		return err
+	}
+	if len(volumes) == 0 {
+		fmt.Println("No ykvera volumes mounted.")
+		return nil
+	}
+	fmt.Printf("%-5s %-12s %s\n", "DRIVE", "LABEL", "VOLUME")
+	for _, volume := range volumes {
+		fmt.Printf("%-5s %-12s %s\n", volume.DriveLetter, volume.Label, volume.Volume)
+	}
+	return nil
+}
+
+func cmdStatus() error {
+	status, err := windriver.Query("")
+	if err != nil {
+		return err
+	}
+	fmt.Printf("service %s: exists=%v running=%v\n", status.ServiceName, status.ServiceExists, status.Running)
+
+	driver, err := winioctl.Open()
+	if err != nil {
+		return err
+	}
+	defer driver.Close()
+	version, err := driver.Version()
+	if err != nil {
+		return err
+	}
+	fmt.Printf("driver version: 0x%04x (expected 0x%04x)\n", version, winioctl.SupportedDriverVersion)
+	return nil
+}
+
+func yubiKeyPassword(slot int, phrase []byte) winmount.PasswordFunc {
+	return func(salt []byte) ([]byte, error) {
+		fmt.Fprintf(os.Stderr, "Asking YubiKey (slot %d)...\n", slot)
+		response, err := yk.ChallengeResponse(slot, salt, func() {
+			fmt.Fprintln(os.Stderr, "Touch your YubiKey.")
+		})
+		if err != nil {
+			return nil, err
+		}
+		defer clear(response)
+		return yk.Password(response, phrase), nil
+	}
+}
+
+func readSecret(prompt string) ([]byte, error) {
+	fmt.Fprint(os.Stderr, prompt)
+	defer fmt.Fprintln(os.Stderr)
+	return term.ReadPassword(int(os.Stdin.Fd()))
+}
+
+func parseDrive(value string) (int, error) {
+	if value == "" {
+		return -1, nil
+	}
+	value = strings.TrimSuffix(strings.ToUpper(strings.TrimSpace(value)), ":")
+	if len(value) == 1 && value[0] >= 'A' && value[0] <= 'Z' {
+		return int(value[0] - 'A'), nil
+	}
+	n, err := strconv.Atoi(value)
+	if err != nil || n < 0 || n > 25 {
+		return 0, fmt.Errorf("invalid drive %q", value)
+	}
+	return n, nil
+}
