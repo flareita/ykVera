@@ -38,3 +38,7 @@ GEMINI.md
 # Vendored VeraCrypt driver (populated by scripts/vendor-veracrypt-driver.py).
 /third_party/veracrypt-driver/*
 !/third_party/veracrypt-driver/README.md
+
+# Local Go toolchain downloads.
+/go*.tar.gz
+/scripts/go*.tar.gz

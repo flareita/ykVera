@@ -15,6 +15,10 @@ import (
 
 var modalStyle = co.WS_CAPTION | co.WS_BORDER | co.WS_CLIPCHILDREN | co.WS_VISIBLE
 
+func closeModal(modal *ui.Modal) {
+	_ = modal.Hwnd().PostMessage(co.WM_CLOSE, 0, 0)
+}
+
 func (a *app) openMount() {
 	modal := ui.NewModal(a.wnd,
 		ui.OptsModal().
@@ -59,7 +63,7 @@ func (a *app) openMount() {
 			path.SetText(selected)
 		}
 	})
-	cancel.On().BnClicked(func() { _ = modal.Hwnd().DestroyWindow() })
+	cancel.On().BnClicked(func() { closeModal(modal) })
 	mount.On().BnClicked(func() {
 		slotNo := slot.SelectedIndex() + 1
 		a.mountAction(modal, status, cancel, mount,
@@ -134,7 +138,7 @@ func (a *app) openCreate() {
 			path.SetText(selected)
 		}
 	})
-	cancel.On().BnClicked(func() { _ = modal.Hwnd().DestroyWindow() })
+	cancel.On().BnClicked(func() { closeModal(modal) })
 	create.On().BnClicked(func() {
 		a.createAction(modal, status, cancel, create,
 			path.Text(), size.Text(), unit.CurrentText(), pim.Text(),
@@ -203,7 +207,7 @@ func (a *app) openChangePassword() {
 			path.SetText(selected)
 		}
 	})
-	cancel.On().BnClicked(func() { _ = modal.Hwnd().DestroyWindow() })
+	cancel.On().BnClicked(func() { closeModal(modal) })
 	change.On().BnClicked(func() {
 		a.changeAction(modal, status, cancel, change,
 			path.Text(), slot.SelectedIndex()+1, pim.Text(), current.Text(),
@@ -259,10 +263,11 @@ func (a *app) openPermissions() {
 		if err := restartElevated(); err != nil {
 			status.SetText(err.Error())
 		} else {
-			_ = a.wnd.Hwnd().DestroyWindow()
+			closeModal(modal)
+			_ = a.wnd.Hwnd().PostMessage(co.WM_CLOSE, 0, 0)
 		}
 	})
-	closeBtn.On().BnClicked(func() { _ = modal.Hwnd().DestroyWindow() })
+	closeBtn.On().BnClicked(func() { closeModal(modal) })
 
 	modal.ShowModal()
 }

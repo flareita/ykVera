@@ -23,25 +23,51 @@ left untouched.
 
 ## Build
 
-Build the payload first:
+The dedicated script builds the payload and the installer:
+
+```powershell
+python scripts\build-installer.py --arch x64
+```
+
+From WSL, with the repo under `/mnt/c`:
+
+```bash
+python3 scripts/build-installer.py --arch x64
+```
+
+It needs Inno Setup 6.3+ (install it from <https://jrsoftware.org/isdl.php>).
+If the repo is in the WSL filesystem, build the payload here, copy
+`dist/windows-x64` to Windows, and run the script there.
+
+Manual steps:
 
 ```powershell
 python scripts\build-windows.py --arch x64
 ```
 
-Then compile the installer with Inno Setup 6.3+:
+Then compile the installer:
 
 ```powershell
-iscc /DSourceDir="..\..\dist\windows-x64" /DArch=x64 platform\windows\installer\ykVera.iss
+iscc /DSourceDir="C:\path\to\ykVera\dist\windows-x64" /DArch=x64 "C:\path\to\ykVera\platform\windows\installer\ykVera.iss"
 ```
 
 For ARM64:
 
 ```powershell
 python scripts\build-windows.py --arch arm64
-iscc /DSourceDir="..\..\dist\windows-arm64" /DArch=arm64 platform\windows\installer\ykVera.iss
+iscc /DSourceDir="C:\path\to\ykVera\dist\windows-arm64" /DArch=arm64 "C:\path\to\ykVera\platform\windows\installer\ykVera.iss"
+```
+
+Or let the build script do it on Windows:
+
+```powershell
+powershell -File scripts\build-windows.ps1 -Arch x64 -Installer
 ```
 
 The resulting `ykVera-1.0.0-<arch>-setup.exe` is written to `dist\`.
+
+If the payload is built in WSL, copy `dist\windows-x64` to a Windows path
+before running `ISCC`, or run `ISCC.exe` from WSL using Windows paths under
+`/mnt/c/...`.
 Sign the installer with Authenticode before distribution; the bundled driver is
 already signed by IDRIX and must not be modified.

@@ -256,7 +256,7 @@ func (a *app) startOperation(
 				a.logf("error: %v", err)
 				return
 			}
-			_ = modal.Hwnd().DestroyWindow()
+			closeModal(modal)
 			a.logf("done")
 			if onSuccess != nil {
 				onSuccess()

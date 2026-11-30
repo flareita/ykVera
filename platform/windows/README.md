@@ -61,12 +61,14 @@ Both scripts vendor the pinned driver, build `ykVera.exe` and
 `ykvera-win.exe`, and stage the driver plus its license notices under
 `dist\windows-<arch>\`.
 
-With Inno Setup 6.3+ installed, add `--installer` / `-Installer` to build
-`dist\ykVera-1.0.0-<arch>-setup.exe`:
+With Inno Setup 6.3+ installed, build the installer with:
 
 ```powershell
-powershell -File scripts\build-windows.ps1 -Arch x64 -Installer
+python scripts\build-installer.py --arch x64
 ```
+
+or add `--installer` / `-Installer` to the build scripts. The result is
+`dist\ykVera-1.0.0-<arch>-setup.exe`.
 
 ## Driver loading
 

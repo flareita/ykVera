@@ -1,15 +1,15 @@
 ; ykVera Windows installer (Inno Setup 6.3+).
 ;
-; Build the x64 payload first:
+; Build the x64 payload first, then pass its absolute Windows path:
 ;   python scripts/build-windows.py --arch x64 --no-vendor
-;   iscc /DSourceDir="..\..\dist\windows-x64" /DArch=x64 ykVera.iss
+;   iscc /DSourceDir="C:\path\to\ykVera\dist\windows-x64" /DArch=x64 ykVera.iss
 ;
 ; Build the ARM64 payload:
 ;   python scripts/build-windows.py --arch arm64 --no-vendor
-;   iscc /DSourceDir="..\..\dist\windows-arm64" /DArch=arm64 ykVera.iss
+;   iscc /DSourceDir="C:\path\to\ykVera\dist\windows-arm64" /DArch=arm64 ykVera.iss
 
 #ifndef SourceDir
-#define SourceDir "..\..\dist\windows-x64"
+#define SourceDir "..\..\..\dist\windows-x64"
 #endif
 
 #ifndef Arch
@@ -34,14 +34,14 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible arm64
 ArchitecturesInstallIn64BitMode=x64compatible arm64
-OutputDir=..\..\dist
+OutputDir=..\..\..\dist
 OutputBaseFilename=ykVera-{#AppVersion}-{#Arch}-setup
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayIcon={app}\ykVera.exe
 UninstallDisplayName={#AppName}
-LicenseFile=..\..\LICENSE
+LicenseFile=..\..\..\LICENSE
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -53,8 +53,8 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 Source: "{#SourceDir}\ykVera.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\ykvera-win.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\driver\*"; DestDir: "{app}\driver"; Flags: ignoreversion
-Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\NOTICE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\..\NOTICE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\ykVera.exe"
