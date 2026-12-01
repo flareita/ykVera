@@ -90,9 +90,11 @@ func Mount(opts Options) (Result, error) {
 		return Result{}, err
 	}
 
+	letter := string(rune('A'+driveNo)) + ":"
+	notifyDriveAdded(letter)
 	return Result{
 		DriveNo:     driveNo,
-		DriveLetter: string(rune('A'+driveNo)) + ":",
+		DriveLetter: letter,
 		Mount:       result,
 	}, nil
 }
@@ -102,7 +104,11 @@ func Unmount(driver Driver, driveNo int, force bool) error {
 	if driver == nil {
 		return errors.New("winmount: nil driver")
 	}
-	return driver.Unmount(driveNo, force)
+	if err := driver.Unmount(driveNo, force); err != nil {
+		return err
+	}
+	notifyDriveRemoved(string(rune('A'+driveNo)) + ":")
+	return nil
 }
 
 // List returns the volumes mounted by the driver.
@@ -135,12 +141,18 @@ func nextFreeDrive(driver Driver) (int, error) {
 	}
 
 	var used [26]bool
+	mask := platformUsedDrives()
+	for i := range used {
+		if mask&(1<<uint(i)) != 0 {
+			used[i] = true
+		}
+	}
 	for _, volume := range volumes {
 		if volume.DriveNo >= 0 && volume.DriveNo < len(used) {
 			used[volume.DriveNo] = true
 		}
 	}
-	for i := range used {
+	for i := 2; i < len(used); i++ {
 		if !used[i] {
 			return i, nil
 		}

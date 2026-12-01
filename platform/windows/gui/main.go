@@ -194,6 +194,8 @@ func (a *app) refreshAsync(verbose bool) {
 			}
 			if list, err := winmount.List(driver); err == nil {
 				volumes = list
+			} else {
+				driverStatus += " List error: " + err.Error()
 			}
 			driver.Close()
 		}

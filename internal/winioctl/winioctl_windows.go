@@ -106,6 +106,17 @@ func (d *Driver) Unmount(driveNo int, force bool) error {
 	return nil
 }
 
+// MountedMask returns the driver's ulMountedDrives bitfield without parsing
+// the full MOUNT_LIST_STRUCT.
+func (d *Driver) MountedMask() (uint32, error) {
+	buf := make([]byte, mountListStructSize)
+	defer clear(buf)
+	if _, err := d.call(ioctlGetMountedVolumes, nil, buf); err != nil {
+		return 0, fmt.Errorf("winioctl: get mounted volumes: %w", err)
+	}
+	return getUint32(buf, mlMountedDrives), nil
+}
+
 // List returns the volumes currently mounted by the driver.
 func (d *Driver) List() ([]Volume, error) {
 	buf := make([]byte, mountListStructSize)

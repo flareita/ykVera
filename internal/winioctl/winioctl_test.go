@@ -72,8 +72,8 @@ func TestMountLayout(t *testing.T) {
 	if mountStructSize != 982 {
 		t.Fatalf("mount struct size %d, want 982", mountStructSize)
 	}
-	if mountListStructSize != 16592 {
-		t.Fatalf("mount list size %d, want 16592", mountListStructSize)
+	if mountListStructSize != 17424 {
+		t.Fatalf("mount list size %d, want 17424", mountListStructSize)
 	}
 }
 
@@ -184,6 +184,19 @@ func TestParseMountList(t *testing.T) {
 	}
 	if vols[1].DriveLetter != "C:" || vols[1].Volume != `C:\two.hc` || vols[1].Label != "Two" || vols[1].DiskLength != 2048 || vols[1].EA != 7 || vols[1].VolumeType != 1 {
 		t.Errorf("second volume = %+v", vols[1])
+	}
+}
+
+func TestNormalizeVolumePath(t *testing.T) {
+	cases := map[string]string{
+		`\??\C:\vault.hc`:         `C:\vault.hc`,
+		`\??\UNC\server\vault.hc`: `\\server\vault.hc`,
+		`C:\vault.hc`:             `C:\vault.hc`,
+	}
+	for got, want := range cases {
+		if normalized := normalizeVolumePath(got); normalized != want {
+			t.Errorf("%q: got %q, want %q", got, normalized, want)
+		}
 	}
 }
 

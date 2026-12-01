@@ -30,6 +30,7 @@ Usage:
   ykvera-win change-password [flags] FILE
   ykvera-win install-driver  [-driver PATH]
   ykvera-win uninstall-driver
+  ykvera-win hid-diagnose
 
 Mount flags:
   -drive D        drive letter (default: first free)
@@ -78,7 +79,7 @@ func main() {
 	case "unmount":
 		err = cmdUnmount(os.Args[2:])
 	case "list", "ls":
-		err = cmdList()
+		err = cmdList(os.Args[2:])
 	case "status":
 		err = cmdStatus()
 	case "create":
@@ -89,6 +90,8 @@ func main() {
 		err = cmdInstallDriver(os.Args[2:])
 	case "uninstall-driver":
 		err = cmdUninstallDriver(os.Args[2:])
+	case "hid-diagnose":
+		err = cmdHIDDiagnose(os.Args[2:])
 	case "-h", "--help", "help":
 		fmt.Print(usage)
 	default:
@@ -195,7 +198,15 @@ func cmdUnmount(args []string) error {
 	return nil
 }
 
-func cmdList() error {
+func cmdList(args []string) error {
+	fs := flag.NewFlagSet("list", flag.ExitOnError)
+	raw := fs.Bool("raw", false, "print the driver mounted-drive mask")
+	fs.Parse(args)
+	if len(fs.Args()) != 0 {
+		fs.Usage()
+		return errors.New("list takes no positional arguments")
+	}
+
 	driver, err := winioctl.Open()
 	if err != nil {
 		return err
@@ -205,6 +216,13 @@ func cmdList() error {
 	volumes, err := winmount.List(driver)
 	if err != nil {
 		return err
+	}
+	if *raw {
+		mask, err := driver.MountedMask()
+		if err != nil {
+			return err
+		}
+		fmt.Printf("mounted mask: 0x%08x\n", mask)
 	}
 	if len(volumes) == 0 {
 		fmt.Println("No ykvera volumes mounted.")
@@ -252,6 +270,17 @@ func cmdUninstallDriver(args []string) error {
 		return err
 	}
 	fmt.Println("Removed the ykVera-owned driver.")
+	return nil
+}
+
+func cmdHIDDiagnose(args []string) error {
+	fs := flag.NewFlagSet("hid-diagnose", flag.ExitOnError)
+	fs.Parse(args)
+	if len(fs.Args()) != 0 {
+		fs.Usage()
+		return errors.New("hid-diagnose takes no arguments")
+	}
+	fmt.Print(yk.Diagnose())
 	return nil
 }
 

@@ -11,8 +11,8 @@ func TestHIDStructSizes(t *testing.T) {
 	if got := unsafe.Sizeof(hiddAttributes{}); got != 12 {
 		t.Fatalf("HIDD_ATTRIBUTES is %d bytes, want 12", got)
 	}
-	if got := unsafe.Sizeof(hidpCaps{}); got != 84 {
-		t.Fatalf("HIDP_CAPS is %d bytes, want 84", got)
+	if got := unsafe.Sizeof(hidpCaps{}); got != 64 {
+		t.Fatalf("HIDP_CAPS is %d bytes, want 64", got)
 	}
 	if reportSize != 8 {
 		t.Fatalf("report size is %d, want 8", reportSize)

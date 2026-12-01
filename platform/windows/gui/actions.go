@@ -46,6 +46,7 @@ func (a *app) mountAction(
 		return
 	}
 	phrase := []byte(phraseText)
+	var mountedAt string
 
 	a.startOperation(modal, status, cancel, primary, func(setStatus func(string)) error {
 		defer clear(phrase)
@@ -66,10 +67,11 @@ func (a *app) mountAction(
 		if err != nil {
 			return err
 		}
+		mountedAt = result.DriveLetter
 		setStatus("Mounted at " + result.DriveLetter)
 		return nil
 	}, func() {
-		a.logf("mounted %s", path)
+		a.logf("mounted %s at %s", path, mountedAt)
 	})
 }
 

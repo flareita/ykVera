@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"strings"
 	"unicode/utf16"
 )
 
@@ -18,7 +19,7 @@ const (
 	maxPassword = 128
 
 	mountStructSize     = 982
-	mountListStructSize = 16592
+	mountListStructSize = 17424
 	unmountStructSize   = 16
 	volumeIDSize        = 32
 )
@@ -73,7 +74,7 @@ const (
 	mlVolume        = 4
 	mlLabel         = mlVolume + 26*tcMaxPath*2
 	mlVolumeID      = mlLabel + 26*33*2
-	mlDiskLength    = mlVolumeID + 26*volumeIDSize
+	mlDiskLength    = mlVolumeID + 26*volumeIDSize*2
 	mlEA            = mlDiskLength + 26*8
 	mlVolumeType    = mlEA + 26*4
 	mlReserved      = mlVolumeType + 26*4
@@ -198,12 +199,12 @@ func parseMountList(buf []byte) []Volume {
 			continue
 		}
 		var id [volumeIDSize]byte
-		copy(id[:], buf[mlVolumeID+i*volumeIDSize:])
+		copy(id[:], buf[mlVolumeID+i*volumeIDSize*2:])
 
 		volumes = append(volumes, Volume{
 			DriveNo:     i,
 			DriveLetter: string(rune('A'+i)) + ":",
-			Volume:      getUTF16(buf, mlVolume+i*tcMaxPath*2, tcMaxPath),
+			Volume:      normalizeVolumePath(getUTF16(buf, mlVolume+i*tcMaxPath*2, tcMaxPath)),
 			Label:       getUTF16(buf, mlLabel+i*33*2, 33),
 			VolumeID:    id,
 			DiskLength:  binary.LittleEndian.Uint64(buf[mlDiskLength+i*8:]),
@@ -212,6 +213,14 @@ func parseMountList(buf []byte) []Volume {
 		})
 	}
 	return volumes
+}
+
+func normalizeVolumePath(path string) string {
+	path = strings.TrimPrefix(path, `\??\`)
+	if strings.HasPrefix(path, `UNC\`) {
+		path = `\\` + strings.TrimPrefix(path, `UNC\`)
+	}
+	return path
 }
 
 func codeError(code int32) error {
