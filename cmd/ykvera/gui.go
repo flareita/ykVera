@@ -57,8 +57,10 @@ type guiEvent struct {
 }
 
 type guiResponse struct {
-	OK      bool           `json:"ok"`
-	Error   string         `json:"error,omitempty"`
+	OK    bool   `json:"ok"`
+	Error string `json:"error,omitempty"`
+	// Updated: the volume was updated from password format v1 to v2.
+	Updated bool           `json:"updated,omitempty"`
 	State   *mount.State   `json:"state,omitempty"`
 	Volumes []*mount.State `json:"volumes,omitempty"`
 }
@@ -186,7 +188,8 @@ func runGUIAction(req guiRequest, proto *guiProtocol, q *phraseQueue) (guiRespon
 			q.add(req.Passphrase)
 		}
 		args = append(args, req.File)
-		if err := cmdMount(args); err != nil {
+		updated, err := mountVolume(args)
+		if err != nil {
 			return guiResponse{}, err
 		}
 		abs, err := filepath.Abs(req.File)
@@ -197,7 +200,7 @@ func runGUIAction(req guiRequest, proto *guiProtocol, q *phraseQueue) (guiRespon
 		if err != nil {
 			return guiResponse{}, fmt.Errorf("mounted, but cannot read mount state: %w", err)
 		}
-		return guiResponse{OK: true, State: st}, nil
+		return guiResponse{OK: true, State: st, Updated: updated}, nil
 
 	case "unmount":
 		args := []string{}
@@ -280,10 +283,11 @@ func runGUIAction(req guiRequest, proto *guiProtocol, q *phraseQueue) (guiRespon
 			q.add(req.NewPassphrase) // prompted twice
 		}
 		args = append(args, req.File)
-		if err := cmdPasswd(args); err != nil {
+		updated, err := changePassword(args)
+		if err != nil {
 			return guiResponse{}, err
 		}
-		return guiResponse{OK: true}, nil
+		return guiResponse{OK: true, Updated: updated}, nil
 	}
 	return guiResponse{}, fmt.Errorf("unknown GUI action %q", req.Action)
 }

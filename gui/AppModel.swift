@@ -411,11 +411,12 @@ final class AppModel: ObservableObject {
             passphrase: optional(passphrase),
             readonly: readonly ? true : nil
         )
-        run(request) { [weak self] _ in
+        run(request) { [weak self] event in
             guard let self else { return }
             self.showMount = false
             self.needsNetworkVolumes = false
             self.status = "Mounted."
+            self.noteFormatUpdate(event)
             self.refresh()
         }
     }
@@ -528,8 +529,9 @@ final class AppModel: ObservableObject {
             removePassphrase: remove ? true : nil,
             newPIM: newPIM
         )
-        run(request) { [weak self] _ in
+        run(request) { [weak self] event in
             guard let self else { return }
+            self.noteFormatUpdate(event)
             switch self.changeMode {
             case .keep:
                 break
@@ -618,6 +620,13 @@ final class AppModel: ObservableObject {
                 }
             }
         )
+    }
+
+    /// The helper updates volumes of ykVera 1.0.x from password format v1 to
+    /// v2 on its own and says so in the log pane; keep it in the log file too.
+    private func noteFormatUpdate(_ event: HelperEvent) {
+        guard event.updated == true else { return }
+        logToFile("updated \(event.state?.volume ?? volumePath) from password format v1 to v2")
     }
 
     private func handle(_ event: HelperEvent) {

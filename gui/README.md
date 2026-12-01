@@ -17,7 +17,8 @@ A small native macOS front end for ykvera. The app talks to the YubiKey over IOK
 - The shared passphrase stays only in memory and is forgotten after about 3 minutes without use.
 - Create defaults to exFAT, because a bare APFS container may not mount.
 - Slot 1 is the default, slot 2 can be selected.
-- Errors and the permission state are logged to `~/Library/Logs/ykVera.log`.
+- Volumes with a passphrase made by ykVera 1.0.0 or 1.0.1 are updated to the current password format the first time they are mounted read-write, without a question or an extra touch (see the [main README](../README.md#password-format)).
+- Errors, the permission state and password format updates are logged to `~/Library/Logs/ykVera.log`.
 
 ## Build
 
@@ -53,7 +54,7 @@ Request:
 
 Actions: `mount`, `unmount`, `list`, `create`, `change-password`.
 
-`show-password` is deliberately not part of the GUI protocol. Use the CLI in a terminal, it requires an interactive terminal and a typed confirmation.
+Printing the password for stock VeraCrypt is deliberately not part of the GUI protocol. Use the CLI in a terminal, it requires an interactive terminal and a typed confirmation.
 
 Events:
 
@@ -70,6 +71,8 @@ Final response:
 {"ok":true,"state":{"volume":"...","dev":"/dev/disk5","mount_points":["/Volumes/Vault"]}}
 {"ok":false,"error":"..."}
 ```
+
+`mount` and `change-password` add `"updated":true` when they moved the volume from password format v1 to v2.
 
 ## Layout
 

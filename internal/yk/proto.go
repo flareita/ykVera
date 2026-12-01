@@ -10,11 +10,14 @@
 package yk
 
 import (
+	"crypto/sha512"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"time"
+
+	"golang.org/x/crypto/pbkdf2"
 )
 
 const (
@@ -213,11 +216,47 @@ func ChallengeResponse(slot int, challenge []byte, onTouch func()) ([]byte, erro
 	return challengeResponse(t, slot, challenge, onTouch, realClock)
 }
 
-// Password turns a challenge-response result into the VeraCrypt password:
-// lowercase hex of the 20-byte response (40 ASCII characters), followed by the
-// optional passphrase. Typing exactly this into stock VeraCrypt opens the volume,
-// which is the recovery path if ykvera is unavailable.
+// PassphraseIterations is the PBKDF2-HMAC-SHA512 iteration count used to
+// derive the password of a volume with a passphrase.
+const PassphraseIterations = 500000
+
+// passphraseSaltPrefix labels the derivation, so the same response and
+// passphrase never give the same output in another context. It is part of
+// the password format: changing it makes every volume with a passphrase
+// unopenable.
+const passphraseSaltPrefix = "ykvera-v2"
+
+// Password turns a challenge-response result into the VeraCrypt password.
+//
+// Without a passphrase it is the lowercase hex of the 20-byte response (40
+// ASCII characters). With a passphrase it is
+//
+//	hex(PBKDF2-HMAC-SHA512(passphrase, "ykvera-v2" || response, 500000, 32))
+//
+// (64 ASCII characters), so the password that show-password prints does not
+// contain the passphrase, and recovering the passphrase from it needs the
+// YubiKey response and a slow guess per candidate. Typing this password into
+// stock VeraCrypt opens the volume.
 func Password(response []byte, passphrase []byte) []byte {
+	if len(passphrase) == 0 {
+		pw := make([]byte, hex.EncodedLen(len(response)))
+		hex.Encode(pw, response)
+		return pw
+	}
+	salt := make([]byte, 0, len(passphraseSaltPrefix)+len(response))
+	salt = append(append(salt, passphraseSaltPrefix...), response...)
+	key := pbkdf2.Key(passphrase, salt, PassphraseIterations, 32, sha512.New)
+	clear(salt)
+	pw := make([]byte, hex.EncodedLen(len(key)))
+	hex.Encode(pw, key)
+	clear(key)
+	return pw
+}
+
+// LegacyPassword is the password of volumes created by ykvera 1.0.x: the hex
+// response followed by the passphrase in clear. It is only used to open such
+// volumes so that change-password can move them to Password.
+func LegacyPassword(response []byte, passphrase []byte) []byte {
 	pw := make([]byte, hex.EncodedLen(len(response)), hex.EncodedLen(len(response))+len(passphrase))
 	hex.Encode(pw, response)
 	return append(pw, passphrase...)

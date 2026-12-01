@@ -32,7 +32,7 @@ Usage:
   ykvera unmount         [-force] FILE|MOUNTPOINT|DEV
   ykvera list                           show mounted volumes
   ykvera change-password [flags] FILE   change password/PIM, or adopt an existing volume
-  ykvera show-password   [flags] FILE   print the recovery password (interactive terminal only)
+  ykvera show-password   [flags] FILE   print the password for stock VeraCrypt (interactive terminal only)
   ykvera bench                          measure cipher speed on this machine
 
 Aliases:
@@ -43,7 +43,7 @@ Aliases:
 
 Common flags:
   -slot N         YubiKey slot holding the HMAC-SHA1 secret (default 1)
-  -passphrase[=V] append a passphrase to the response (prompted if V is omitted)
+  -passphrase[=V] second factor, combined with the response (prompted if V is omitted)
   -pim N          VeraCrypt PIM (default 0 = 500000 PBKDF2 iterations)
 
 Run "ykvera <command> -h" for command flags.
@@ -114,7 +114,7 @@ type keyFlags struct {
 
 func (k *keyFlags) register(fs *flag.FlagSet) {
 	fs.IntVar(&k.slot, "slot", 1, "YubiKey slot (1 or 2)")
-	fs.Var(&k.passphrase, "passphrase", "append a passphrase (prompted; -passphrase=VALUE to pass it directly)")
+	fs.Var(&k.passphrase, "passphrase", "add a passphrase as a second factor (prompted; -passphrase=VALUE to pass it directly)")
 	fs.IntVar(&k.pim, "pim", 0, "VeraCrypt PIM")
 }
 
@@ -176,10 +176,7 @@ func (k *keyFlags) passwordFunc(confirm bool) (vc.PasswordFunc, func(), error) {
 // passphrase. The caller keeps ownership of phrase and must clear it.
 func (k *keyFlags) passwordFuncWithPhrase(phrase []byte) vc.PasswordFunc {
 	return func(salt []byte) ([]byte, error) {
-		fmt.Fprintf(os.Stderr, "Asking YubiKey (slot %d)...\n", k.slot)
-		resp, err := challengeResponse(k.slot, salt, func() {
-			fmt.Fprintln(os.Stderr, "Touch your YubiKey.")
-		})
+		resp, err := askYubiKey(k.slot, salt)
 		if err != nil {
 			return nil, err
 		}
@@ -187,6 +184,101 @@ func (k *keyFlags) passwordFuncWithPhrase(phrase []byte) vc.PasswordFunc {
 		clear(resp)
 		return pw, nil
 	}
+}
+
+func askYubiKey(slot int, salt []byte) ([]byte, error) {
+	fmt.Fprintf(os.Stderr, "Asking YubiKey (slot %d)...\n", slot)
+	return challengeResponse(slot, salt, func() {
+		fmt.Fprintln(os.Stderr, "Touch your YubiKey.")
+	})
+}
+
+// updatedMessage is logged after the headers of a v1 volume were rewritten.
+const updatedMessage = "Updated %s from password format v1 to v2.\n"
+
+// unlocker produces the passwords of an existing volume. It asks the YubiKey
+// once per header salt and keeps the responses, so the v1 password of ykvera
+// 1.0.x (response + passphrase in clear) can be tried after the current one,
+// and the volume updated to v2, without another touch.
+type unlocker struct {
+	slot   int
+	phrase []byte // owned by the caller
+	resps  map[string][]byte
+	// Legacy is set by try when only the v1 password opened the volume.
+	Legacy bool
+}
+
+func newUnlocker(slot int, phrase []byte) *unlocker {
+	return &unlocker{slot: slot, phrase: phrase, resps: map[string][]byte{}}
+}
+
+func (u *unlocker) passwordFunc(legacy bool) vc.PasswordFunc {
+	return func(salt []byte) ([]byte, error) {
+		resp, ok := u.resps[string(salt)]
+		if !ok {
+			var err error
+			if resp, err = askYubiKey(u.slot, salt); err != nil {
+				return nil, err
+			}
+			u.resps[string(salt)] = resp
+		}
+		if legacy {
+			return yk.LegacyPassword(resp, u.phrase), nil
+		}
+		return yk.Password(resp, u.phrase), nil
+	}
+}
+
+// try runs op with the current password. If that is rejected and the volume
+// has a passphrase, it runs op again with the v1 password and sets Legacy.
+// Volumes without a passphrase have the same password in both formats.
+func (u *unlocker) try(op func(vc.PasswordFunc) error) error {
+	u.Legacy = false
+	err := op(u.passwordFunc(false))
+	if err == nil || len(u.phrase) == 0 || !errors.Is(err, vc.ErrBadHeader) {
+		return err
+	}
+	if op(u.passwordFunc(true)) != nil {
+		return err
+	}
+	u.Legacy = true
+	return nil
+}
+
+// open unlocks path with try. It returns the volume and the VeraCrypt password
+// that opened it, which the caller must clear.
+func (u *unlocker) open(path string, pim int, readOnly bool) (*vc.Volume, []byte, error) {
+	var vol *vc.Volume
+	var pw []byte
+	err := u.try(func(fn vc.PasswordFunc) error {
+		var err error
+		vol, err = vc.Open(path, pim, readOnly, capture(fn, &pw))
+		return err
+	})
+	if err != nil {
+		clear(pw)
+		return nil, nil, err
+	}
+	return vol, pw, nil
+}
+
+// update rewrites the headers of a v1 volume that open has just unlocked with
+// the v2 password. The salt stays, so the YubiKey response is the same and is
+// not asked again.
+func (u *unlocker) update(path string, pim int) error {
+	if err := vc.ReencryptHeaders(path, pim, u.passwordFunc(true), u.passwordFunc(false)); err != nil {
+		return err
+	}
+	u.Legacy = false
+	return nil
+}
+
+// close forgets the YubiKey responses.
+func (u *unlocker) close() {
+	for _, r := range u.resps {
+		clear(r)
+	}
+	clear(u.resps)
 }
 
 // passphraseBytes returns the passphrase configured by -passphrase. A bare
@@ -350,6 +442,13 @@ func cmdCreate(args []string) error {
 // ---- mount ----
 
 func cmdMount(args []string) error {
+	_, err := mountVolume(args)
+	return err
+}
+
+// mountVolume is the mount command. It reports whether the volume was updated
+// from password format v1 to v2 on the way.
+func mountVolume(args []string) (bool, error) {
 	fs := flag.NewFlagSet("mount", flag.ExitOnError)
 	var k keyFlags
 	k.register(fs)
@@ -359,34 +458,27 @@ func cmdMount(args []string) error {
 	pos := parseInterspersed(fs, args)
 	if len(pos) != 1 {
 		fs.Usage()
-		return errors.New("need exactly one FILE")
+		return false, errors.New("need exactly one FILE")
 	}
 	abs, err := filepath.Abs(pos[0])
 	if err != nil {
-		return err
+		return false, err
 	}
 	if st, err := mount.Load(abs); err == nil && st.Alive() {
-		return fmt.Errorf("%s is already mounted (%s)", abs, strings.Join(st.MountPoints, ", "))
+		return false, fmt.Errorf("%s is already mounted (%s)", abs, strings.Join(st.MountPoints, ", "))
 	}
 
-	fn, done, err := k.passwordFunc(false)
+	vol, pw, updated, err := unlockForMount(abs, k, *ro)
 	if err != nil {
-		return err
+		return false, err
 	}
-	defer done()
-	var pw []byte
-	defer func() { clear(pw) }()
-
-	vol, err := vc.Open(abs, k.pim, *ro, capture(fn, &pw))
-	if err != nil {
-		return err
-	}
+	defer clear(pw)
 	if vol.UsedBackup {
 		fmt.Fprintln(os.Stderr, "warning: primary header is damaged; opened with the backup header")
 	}
 
 	if *fg {
-		return serve(vol, abs, *mp, func(st *mount.State, err error) {
+		return updated, serve(vol, abs, *mp, func(st *mount.State, err error) {
 			if err == nil {
 				printMounted(st)
 				fmt.Fprintln(os.Stderr, "Press Ctrl-C to unmount.")
@@ -394,7 +486,40 @@ func cmdMount(args []string) error {
 		})
 	}
 	vol.Close() // the background server reopens it with the same password
-	return spawnServer(abs, pw, k.pim, *ro, *mp)
+	return updated, spawnServer(abs, pw, k.pim, *ro, *mp)
+}
+
+// unlockForMount opens path for mounting and returns the volume and the
+// password that opened it (the caller must clear it). A writable volume in
+// password format v1 is updated to v2 first, without another touch. If the
+// update fails, the volume is mounted as it is and updated at a later mount.
+func unlockForMount(path string, k keyFlags, readOnly bool) (*vc.Volume, []byte, bool, error) {
+	phrase, err := k.passphraseBytes(false, readSecret)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	defer clear(phrase)
+	u := newUnlocker(k.slot, phrase)
+	defer u.close()
+
+	vol, pw, err := u.open(path, k.pim, readOnly)
+	if err != nil || !u.Legacy || readOnly {
+		return vol, pw, false, err
+	}
+	vol.Close()
+	clear(pw)
+	updated := true
+	if err := u.update(path, k.pim); err != nil {
+		updated = false
+		fmt.Fprintf(os.Stderr, "warning: could not update %s from password format v1 to v2: %v\n", path, err)
+	} else {
+		fmt.Fprintf(os.Stderr, updatedMessage, path)
+	}
+	vol, pw, err = u.open(path, k.pim, readOnly)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	return vol, pw, updated, nil
 }
 
 func printMounted(st *mount.State) {
@@ -610,7 +735,7 @@ func cmdPassword(args []string) error {
 	fs := flag.NewFlagSet("show-password", flag.ExitOnError)
 	fs.Usage = func() {
 		fmt.Fprintln(fs.Output(), "Usage: ykvera show-password [flags] FILE")
-		fmt.Fprintln(fs.Output(), "Print the recovery password. Requires an interactive terminal and a typed REVEAL confirmation.")
+		fmt.Fprintln(fs.Output(), "Print the password that stock VeraCrypt accepts. Requires an interactive terminal and a typed REVEAL confirmation.")
 		fs.PrintDefaults()
 	}
 	var k keyFlags
@@ -668,15 +793,39 @@ func confirmReveal(r io.Reader, w io.Writer, path string) error {
 }
 
 // volumePassword opens the volume read-only and returns the password that
-// unlocked it. The caller owns and must clear the result.
+// unlocked it. The caller owns and must clear the result. A v1 password
+// contains the passphrase in clear and is never returned: a v1 volume is
+// updated to v2 first, and the v2 password is returned.
 func volumePassword(path string, k keyFlags) ([]byte, error) {
-	fn, done, err := k.passwordFunc(false)
+	phrase, err := k.passphraseBytes(false, readSecret)
 	if err != nil {
 		return nil, err
 	}
-	defer done()
-	var pw []byte
-	vol, err := vc.Open(path, k.pim, true, capture(fn, &pw))
+	defer clear(phrase)
+	u := newUnlocker(k.slot, phrase)
+	defer u.close()
+
+	vol, pw, err := u.open(path, k.pim, true)
+	if err != nil {
+		return nil, err
+	}
+	vol.Close()
+	if !u.Legacy {
+		return pw, nil
+	}
+	clear(pw)
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	if st, err := mount.Load(abs); err == nil && st.Alive() {
+		return nil, fmt.Errorf("%s needs a quick update before its password can be shown: unmount it and run show-password again", path)
+	}
+	if err := u.update(abs, k.pim); err != nil {
+		return nil, fmt.Errorf("cannot show the password: updating %s from password format v1 to v2 failed: %w", path, err)
+	}
+	fmt.Fprintf(os.Stderr, updatedMessage, path)
+	vol, pw, err = u.open(abs, k.pim, true)
 	if err != nil {
 		return nil, err
 	}
@@ -684,9 +833,35 @@ func volumePassword(path string, k keyFlags) ([]byte, error) {
 	return pw, nil
 }
 
+// openVolume unlocks path with the YubiKey and the -passphrase of k, trying
+// password format v1 if v2 fails. It returns the volume, the VeraCrypt
+// password that opened it (the caller must clear it) and whether that was v1.
+// It never changes the volume.
+func openVolume(path string, k keyFlags, readOnly bool) (*vc.Volume, []byte, bool, error) {
+	phrase, err := k.passphraseBytes(false, readSecret)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	defer clear(phrase)
+	u := newUnlocker(k.slot, phrase)
+	defer u.close()
+	vol, pw, err := u.open(path, k.pim, readOnly)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	return vol, pw, u.Legacy, nil
+}
+
 // ---- change-password ----
 
 func cmdPasswd(args []string) error {
+	_, err := changePassword(args)
+	return err
+}
+
+// changePassword is the change-password command. It reports whether the
+// volume was in password format v1; the new headers are always v2.
+func changePassword(args []string) (bool, error) {
 	fs := flag.NewFlagSet("change-password", flag.ExitOnError)
 	var k keyFlags
 	k.register(fs)
@@ -698,16 +873,16 @@ func cmdPasswd(args []string) error {
 	pos := parseInterspersed(fs, args)
 	if len(pos) != 1 {
 		fs.Usage()
-		return errors.New("need exactly one FILE")
+		return false, errors.New("need exactly one FILE")
 	}
 	if *newPassphrase && *noNewPassphrase {
-		return errors.New("-new-passphrase and -no-new-passphrase are mutually exclusive")
+		return false, errors.New("-new-passphrase and -no-new-passphrase are mutually exclusive")
 	}
 	if *oldStdin && k.passphrase.enabled() {
-		return errors.New("-old-password-stdin cannot be combined with -passphrase")
+		return false, errors.New("-old-password-stdin cannot be combined with -passphrase")
 	}
 	if k.pim < 0 || k.pim > vc.MaxPIM {
-		return fmt.Errorf("PIM must be between 0 and %d", vc.MaxPIM)
+		return false, fmt.Errorf("PIM must be between 0 and %d", vc.MaxPIM)
 	}
 	np := k.pim
 	fs.Visit(func(f *flag.Flag) {
@@ -716,40 +891,54 @@ func cmdPasswd(args []string) error {
 		}
 	})
 	if np < 0 || np > vc.MaxPIM {
-		return fmt.Errorf("new PIM must be between 0 and %d", vc.MaxPIM)
+		return false, fmt.Errorf("new PIM must be between 0 and %d", vc.MaxPIM)
 	}
 
 	abs, err := filepath.Abs(pos[0])
 	if err != nil {
-		return err
+		return false, err
 	}
 	if st, err := mount.Load(abs); err == nil && st.Alive() {
-		return fmt.Errorf("%s is mounted; unmount it first", abs)
+		return false, fmt.Errorf("%s is mounted; unmount it first", abs)
 	}
 
-	var oldFn vc.PasswordFunc
+	// rekey runs vc.Rekey with the current password. Without
+	// -old-password-stdin it falls back to password format v1, so a v1 volume
+	// also ends up in v2.
+	var rekey func(newFn vc.PasswordFunc) error
+	var u *unlocker
 	var oldPhrase []byte
 	oldDone := func() {}
 	if *oldStdin {
 		pw, err := readPasswordLine()
 		if err != nil {
-			return err
+			return false, err
 		}
-		oldFn = constant(pw)
 		oldDone = func() { clear(pw) }
+		rekey = func(newFn vc.PasswordFunc) error {
+			return vc.Rekey(abs, k.pim, constant(pw), np, newFn)
+		}
 	} else {
 		// Read the current passphrase once. Unless -new-passphrase or
 		// -no-new-passphrase says otherwise, the new password keeps it.
 		if k.passphrase.enabled() {
 			oldPhrase, err = k.passphraseBytes(false, readSecret)
 			if err != nil {
-				return err
+				return false, err
 			}
 			oldDone = func() { clear(oldPhrase) }
 		}
-		oldFn = k.passwordFuncWithPhrase(oldPhrase)
+		u = newUnlocker(k.slot, oldPhrase)
+		rekey = func(newFn vc.PasswordFunc) error {
+			return u.try(func(oldFn vc.PasswordFunc) error {
+				return vc.Rekey(abs, k.pim, oldFn, np, newFn)
+			})
+		}
 	}
 	defer oldDone()
+	if u != nil {
+		defer u.close()
+	}
 
 	nk := keyFlags{slot: k.slot, pim: np}
 	var newFn vc.PasswordFunc
@@ -759,7 +948,7 @@ func cmdPasswd(args []string) error {
 		nk.passphrase = optionalValue{value: "true", set: true}
 		newFn, newDone, err = nk.passwordFunc(true)
 		if err != nil {
-			return err
+			return false, err
 		}
 	case *noNewPassphrase:
 		newFn = nk.passwordFuncWithPhrase(nil)
@@ -769,11 +958,15 @@ func cmdPasswd(args []string) error {
 	}
 	defer newDone()
 
-	if err := vc.Rekey(abs, k.pim, oldFn, np, newFn); err != nil {
-		return err
+	if err := rekey(newFn); err != nil {
+		return false, err
+	}
+	updated := u != nil && u.Legacy
+	if updated {
+		fmt.Fprintf(os.Stderr, updatedMessage, abs)
 	}
 	fmt.Fprintln(os.Stderr, "Password changed: new salt generated, data untouched.")
-	return nil
+	return updated, nil
 }
 
 // ---- helpers ----

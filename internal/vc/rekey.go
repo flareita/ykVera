@@ -21,6 +21,19 @@ const MaxPIM = 2147468
 // oldPass is called once per distinct header salt (normally once) and newPass
 // once with the new salt. The caller must ensure the volume is not mounted.
 func Rekey(path string, oldPIM int, oldPass PasswordFunc, newPIM int, newPass PasswordFunc) error {
+	return rewriteHeaders(path, oldPIM, oldPass, newPIM, newPass, true)
+}
+
+// ReencryptHeaders re-encrypts the primary and backup headers with the
+// password newPass returns for the current salt. The salt, the PIM, the master
+// key and the data do not change. ykvera uses it to change the password
+// format: the same salt gives the same YubiKey response, so the key is not
+// asked again. The caller must ensure the volume is not mounted.
+func ReencryptHeaders(path string, pim int, oldPass, newPass PasswordFunc) error {
+	return rewriteHeaders(path, pim, oldPass, pim, newPass, false)
+}
+
+func rewriteHeaders(path string, oldPIM int, oldPass PasswordFunc, newPIM int, newPass PasswordFunc, newSalt bool) error {
 	if oldPIM < 0 || oldPIM > MaxPIM {
 		return fmt.Errorf("vc: PIM must be between 0 and %d", MaxPIM)
 	}
@@ -100,8 +113,10 @@ func Rekey(path string, oldPIM int, oldPass PasswordFunc, newPIM int, newPass Pa
 	}
 	defer clear(h.MasterKey[:])
 
-	if _, err := rand.Read(h.Salt[:]); err != nil {
-		return err
+	if newSalt {
+		if _, err := rand.Read(h.Salt[:]); err != nil {
+			return err
+		}
 	}
 	npw, err := newPass(h.Salt[:])
 	if err != nil {
@@ -121,8 +136,7 @@ func Rekey(path string, oldPIM int, oldPass PasswordFunc, newPIM int, newPass Pa
 	}
 
 	// Backup first. If the process stops between the two writes, the primary
-	// still opens with the old password and the backup with the new one, and
-	// Open tries both.
+	// still opens with the old password.
 	if _, err := f.WriteAt(raw, fi.Size()-HeaderGroupSize); err != nil {
 		return err
 	}

@@ -3,7 +3,7 @@ import AppKit
 import UniformTypeIdentifiers
 
 enum BuildInfo {
-    static let version = "1.0.1"
+    static let version = "1.0.2"
 }
 
 enum Brand {

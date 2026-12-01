@@ -1,5 +1,25 @@
 # Release notes
 
+## 1.0.2
+
+### Security
+
+- The VeraCrypt password of a volume with a passphrase no longer contains
+  the passphrase in clear (password format v2). It is now
+  `hex(PBKDF2-HMAC-SHA512(passphrase, "ykvera-v2" || response, 500000, 32))`,
+  so a printed password cannot expose a passphrase that is also used elsewhere.
+- Volumes with a passphrase created by 1.0.0 or 1.0.1 (format v1) are updated
+  to v2 automatically the first time they are mounted read-write, from the
+  app or the CLI. Only the two headers are rewritten: the salt and the data
+  stay, and no extra touch is needed. The log notes the update. Volumes
+  without a passphrase are unchanged.
+- The 88-byte passphrase limit is gone.
+
+### Compatibility
+
+- ykVera 1.0.0 and 1.0.1 cannot open a volume once it has been updated:
+  update ykVera on every Mac you use.
+
 ## 1.0.1
 
 ### Fixes
