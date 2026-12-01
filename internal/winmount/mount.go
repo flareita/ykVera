@@ -22,15 +22,16 @@ type PasswordFunc func(salt []byte) ([]byte, error)
 
 // Options are the inputs for Mount. DriveNo -1 picks the first free letter.
 type Options struct {
-	Path            string
-	Password        []byte
-	PasswordFunc    PasswordFunc
-	PIM             int
-	DriveNo         int
-	ReadOnly        bool
-	Label           string
-	UseBackupHeader bool
-	Driver          Driver
+	Path               string
+	Password           []byte
+	PasswordFunc       PasswordFunc
+	LegacyPasswordFunc PasswordFunc
+	PIM                int
+	DriveNo            int
+	ReadOnly           bool
+	Label              string
+	UseBackupHeader    bool
+	Driver             Driver
 }
 
 // Result describes a successful mount.
@@ -38,6 +39,8 @@ type Result struct {
 	DriveNo     int
 	DriveLetter string
 	Mount       winioctl.MountResult
+	Updated     bool
+	Legacy      bool
 }
 
 // Mount reads the salt, derives the password with PasswordFunc, selects a drive
@@ -51,6 +54,8 @@ func Mount(opts Options) (Result, error) {
 	}
 
 	var password []byte
+	updated := false
+	legacy := false
 	switch {
 	case len(opts.Password) > 0:
 		password = append([]byte(nil), opts.Password...)
@@ -62,6 +67,13 @@ func Mount(opts Options) (Result, error) {
 		password, err = opts.PasswordFunc(salt)
 		if err != nil {
 			return Result{}, fmt.Errorf("winmount: derive password: %w", err)
+		}
+		if opts.LegacyPasswordFunc != nil {
+			password, updated, legacy, err = resolveFormat(opts, salt, password)
+			if err != nil {
+				clear(password)
+				return Result{}, err
+			}
 		}
 	default:
 		return Result{}, errors.New("winmount: no password or password function")
@@ -96,7 +108,52 @@ func Mount(opts Options) (Result, error) {
 		DriveNo:     driveNo,
 		DriveLetter: letter,
 		Mount:       result,
+		Updated:     updated,
+		Legacy:      legacy,
 	}, nil
+}
+
+// resolveFormat checks whether the volume uses the current password format.
+// If only the legacy format opens it, a writable volume is rewritten to the
+// current format before mounting. The salt is unchanged, so the YubiKey
+// response is reused.
+func resolveFormat(opts Options, salt, current []byte) (password []byte, updated, legacy bool, err error) {
+	currentFn := constantPassword(current)
+	vol, openErr := vc.Open(opts.Path, opts.PIM, true, currentFn)
+	if openErr == nil {
+		vol.Close()
+		return current, false, false, nil
+	}
+	if !errors.Is(openErr, vc.ErrBadHeader) {
+		return current, false, false, nil
+	}
+
+	legacyPassword, err := opts.LegacyPasswordFunc(salt)
+	if err != nil {
+		return current, false, false, fmt.Errorf("winmount: derive legacy password: %w", err)
+	}
+	legacyFn := constantPassword(legacyPassword)
+	vol, err = vc.Open(opts.Path, opts.PIM, true, legacyFn)
+	if err != nil {
+		clear(legacyPassword)
+		return current, false, false, nil
+	}
+	vol.Close()
+
+	if opts.ReadOnly {
+		return legacyPassword, false, true, nil
+	}
+	if err := vc.ReencryptHeaders(opts.Path, opts.PIM, legacyFn, currentFn); err != nil {
+		return legacyPassword, false, true, nil
+	}
+	clear(legacyPassword)
+	return current, true, false, nil
+}
+
+func constantPassword(password []byte) vc.PasswordFunc {
+	return func([]byte) ([]byte, error) {
+		return append([]byte(nil), password...), nil
+	}
 }
 
 // Unmount dismounts the volume at driveNo.

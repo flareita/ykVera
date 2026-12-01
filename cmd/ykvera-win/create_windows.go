@@ -73,14 +73,30 @@ func cmdCreate(args []string) error {
 		if err != nil {
 			return err
 		}
+		confirm, err := readSecret("Repeat passphrase: ")
+		if err != nil {
+			clear(phrase)
+			return err
+		}
+		if string(confirm) != string(phrase) {
+			clear(confirm)
+			clear(phrase)
+			return errors.New("passphrases do not match")
+		}
+		clear(confirm)
 		defer clear(phrase)
 	}
 
 	var captured []byte
 	defer clear(captured)
 
+	unlocker := winmount.NewPassphraseUnlocker(*slot, phrase, func() {
+		fmt.Fprintln(os.Stderr, "Touch your YubiKey.")
+	})
+	defer unlocker.Close()
+
 	pass := func(salt []byte) ([]byte, error) {
-		password, err := yubiKeyPassword(*slot, phrase)(salt)
+		password, err := unlocker.V2(salt)
 		if err == nil {
 			captured = append([]byte(nil), password...)
 		}
@@ -191,6 +207,7 @@ func cmdChangePassword(args []string) error {
 
 	var oldPhrase []byte
 	var oldFn vc.PasswordFunc
+	var oldUnlocker *winmount.PassphraseUnlocker
 	if *oldStdin {
 		password, err := readPasswordLine()
 		if err != nil {
@@ -205,7 +222,11 @@ func cmdChangePassword(args []string) error {
 				return err
 			}
 		}
-		oldFn = vc.PasswordFunc(yubiKeyPassword(*slot, oldPhrase))
+		oldUnlocker = winmount.NewPassphraseUnlocker(*slot, oldPhrase, func() {
+			fmt.Fprintln(os.Stderr, "Touch your YubiKey.")
+		})
+		defer oldUnlocker.Close()
+		oldFn = vc.PasswordFunc(oldUnlocker.V2)
 	}
 	defer clear(oldPhrase)
 
@@ -236,9 +257,28 @@ func cmdChangePassword(args []string) error {
 	}
 	defer clear(newPhrase)
 
-	newFn := vc.PasswordFunc(yubiKeyPassword(*slot, newPhrase))
-	if err := vc.Rekey(abs, *pim, oldFn, newPIM, newFn); err != nil {
+	newUnlocker := winmount.NewPassphraseUnlocker(*slot, newPhrase, func() {
+		fmt.Fprintln(os.Stderr, "Touch your YubiKey.")
+	})
+	defer newUnlocker.Close()
+	newFn := vc.PasswordFunc(newUnlocker.V2)
+
+	rekey := func(fn vc.PasswordFunc) error {
+		return vc.Rekey(abs, *pim, fn, newPIM, newFn)
+	}
+	err = rekey(oldFn)
+	updated := false
+	if err != nil && oldUnlocker != nil && len(oldPhrase) > 0 && errors.Is(err, vc.ErrBadHeader) {
+		if legacyErr := rekey(vc.PasswordFunc(oldUnlocker.V1)); legacyErr == nil {
+			updated = true
+		} else {
+			return err
+		}
+	} else if err != nil {
 		return err
+	}
+	if updated {
+		fmt.Fprintf(os.Stderr, "Updated %s from password format v1 to v2.\n", abs)
 	}
 	fmt.Fprintln(os.Stderr, "Password changed: new salt generated, data untouched.")
 	return nil

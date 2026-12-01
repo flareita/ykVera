@@ -57,15 +57,30 @@ func (a *app) mountAction(
 		}
 		defer driver.Close()
 
+		unlocker := winmount.NewPassphraseUnlocker(slot, phrase, func() {
+			setStatus("Touch your YubiKey.")
+		})
+		defer unlocker.Close()
+		var legacy winmount.PasswordFunc
+		if len(phrase) > 0 {
+			legacy = unlocker.V1
+		}
+
 		result, err := winmount.Mount(winmount.Options{
-			Path:         path,
-			PIM:          pim,
-			ReadOnly:     readOnly,
-			Driver:       driver,
-			PasswordFunc: yubiKeyPassword(slot, phrase, setStatus),
+			Path:               path,
+			PIM:                pim,
+			ReadOnly:           readOnly,
+			Driver:             driver,
+			PasswordFunc:       unlocker.V2,
+			LegacyPasswordFunc: legacy,
 		})
 		if err != nil {
 			return err
+		}
+		if result.Updated {
+			a.logf("updated %s from password format v1 to v2", path)
+		} else if result.Legacy && !readOnly {
+			a.logf("warning: could not update %s from password format v1 to v2", path)
 		}
 		mountedAt = result.DriveLetter
 		setStatus("Mounted at " + result.DriveLetter)
@@ -83,7 +98,7 @@ func (a *app) createAction(
 	slot int,
 	fs, cipherText, label string,
 	quick, noFormat bool,
-	phraseText string,
+	phraseText, phraseConfirmText string,
 ) {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -120,16 +135,25 @@ func (a *app) createAction(
 		status.SetText("Filesystem must be exFAT or NTFS.")
 		return
 	}
+	if phraseText != phraseConfirmText {
+		status.SetText("The passphrases do not match.")
+		return
+	}
 	phrase := []byte(phraseText)
 
 	a.startOperation(modal, status, cancel, primary, func(setStatus func(string)) error {
 		defer clear(phrase)
 
+		unlocker := winmount.NewPassphraseUnlocker(slot, phrase, func() {
+			setStatus("Touch your YubiKey.")
+		})
+		defer unlocker.Close()
+
 		var captured []byte
 		defer clear(captured)
 
 		pass := func(salt []byte) ([]byte, error) {
-			password, err := yubiKeyPassword(slot, phrase, setStatus)(salt)
+			password, err := unlocker.V2(salt)
 			if err == nil {
 				captured = append([]byte(nil), password...)
 			}
@@ -252,10 +276,28 @@ func (a *app) changeAction(
 			return errors.New("unmount the volume before changing its password")
 		}
 
+		oldUnlocker := winmount.NewPassphraseUnlocker(slot, oldPhrase, func() {
+			setStatus("Touch your YubiKey.")
+		})
+		defer oldUnlocker.Close()
+		newUnlocker := winmount.NewPassphraseUnlocker(slot, newPhrase, func() {
+			setStatus("Touch your YubiKey.")
+		})
+		defer newUnlocker.Close()
+
 		setStatus("Rekeying volume...")
-		return vc.Rekey(path, pim,
-			yubiKeyPassword(slot, oldPhrase, setStatus),
-			newPIM, yubiKeyPassword(slot, newPhrase, setStatus))
+		newFn := vc.PasswordFunc(newUnlocker.V2)
+		rekey := func(oldFn vc.PasswordFunc) error {
+			return vc.Rekey(path, pim, oldFn, newPIM, newFn)
+		}
+		err = rekey(vc.PasswordFunc(oldUnlocker.V2))
+		if err != nil && errors.Is(err, vc.ErrBadHeader) && len(oldPhrase) > 0 {
+			if legacyErr := rekey(vc.PasswordFunc(oldUnlocker.V1)); legacyErr == nil {
+				a.logf("updated %s from password format v1 to v2", path)
+				return nil
+			}
+		}
+		return err
 	}, func() {
 		a.logf("password changed for %s", path)
 	})
@@ -381,24 +423,6 @@ func (a *app) testYubiKeyAction(modal *ui.Modal, status *ui.Edit) {
 			a.logf("YubiKey test: %x", response)
 		})
 	}()
-}
-
-func yubiKeyPassword(slot int, phrase []byte, setStatus func(string)) func([]byte) ([]byte, error) {
-	return func(salt []byte) ([]byte, error) {
-		if setStatus != nil {
-			setStatus(fmt.Sprintf("Asking YubiKey (slot %d)...", slot))
-		}
-		response, err := yk.ChallengeResponse(slot, salt, func() {
-			if setStatus != nil {
-				setStatus("Touch your YubiKey.")
-			}
-		})
-		if err != nil {
-			return nil, err
-		}
-		defer clear(response)
-		return yk.Password(response, phrase), nil
-	}
 }
 
 func restartElevated() error {

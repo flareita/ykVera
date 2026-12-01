@@ -2,12 +2,15 @@ package winmount
 
 import (
 	"bytes"
+	"crypto/sha1"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"ykvera/internal/vc"
 	"ykvera/internal/winioctl"
+	"ykvera/internal/yk"
 )
 
 type fakeDriver struct {
@@ -106,6 +109,101 @@ func TestMountExplicitDrive(t *testing.T) {
 	if driver.mounted.DriveNo != 9 {
 		t.Errorf("driver drive = %d", driver.mounted.DriveNo)
 	}
+}
+
+func TestMountUpdatesLegacyHeaders(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v.hc")
+	phrase := []byte("pin")
+	const pim = 1
+	response := func(salt []byte) []byte {
+		sum := sha1.Sum(salt)
+		return sum[:20]
+	}
+	v1 := func(salt []byte) ([]byte, error) { return yk.LegacyPassword(response(salt), phrase), nil }
+	v2 := func(salt []byte) ([]byte, error) { return yk.Password(response(salt), phrase), nil }
+
+	if err := vc.Create(path, vc.CreateOptions{
+		Size:  2*vc.HeaderGroupSize + vc.MinDataSize,
+		PIM:   pim,
+		Quick: true,
+	}, v1); err != nil {
+		t.Fatal(err)
+	}
+
+	driver := &fakeDriver{}
+	result, err := Mount(Options{
+		Path:               path,
+		PIM:                pim,
+		DriveNo:            4,
+		Driver:             driver,
+		PasswordFunc:       v2,
+		LegacyPasswordFunc: v1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Updated || result.Legacy {
+		t.Fatalf("result = %+v", result)
+	}
+
+	salt, err := ReadSalt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := v2(salt)
+	if !bytes.Equal(driver.mounted.Password, want) {
+		t.Errorf("driver password = %q, want v2", driver.mounted.Password)
+	}
+	if _, err := vc.Open(path, pim, true, v1); !errors.Is(err, vc.ErrBadHeader) {
+		t.Errorf("legacy password after update: %v", err)
+	}
+	vol, err := vc.Open(path, pim, true, v2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vol.Close()
+}
+
+func TestMountReadOnlyKeepsLegacyFormat(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v.hc")
+	phrase := []byte("pin")
+	const pim = 1
+	response := func(salt []byte) []byte {
+		sum := sha1.Sum(salt)
+		return sum[:20]
+	}
+	v1 := func(salt []byte) ([]byte, error) { return yk.LegacyPassword(response(salt), phrase), nil }
+	v2 := func(salt []byte) ([]byte, error) { return yk.Password(response(salt), phrase), nil }
+
+	if err := vc.Create(path, vc.CreateOptions{
+		Size:  2*vc.HeaderGroupSize + vc.MinDataSize,
+		PIM:   pim,
+		Quick: true,
+	}, v1); err != nil {
+		t.Fatal(err)
+	}
+
+	driver := &fakeDriver{}
+	result, err := Mount(Options{
+		Path:               path,
+		PIM:                pim,
+		ReadOnly:           true,
+		DriveNo:            4,
+		Driver:             driver,
+		PasswordFunc:       v2,
+		LegacyPasswordFunc: v1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Legacy || result.Updated {
+		t.Fatalf("result = %+v", result)
+	}
+	vol, err := vc.Open(path, pim, true, v1)
+	if err != nil {
+		t.Fatalf("legacy volume changed by a read-only mount: %v", err)
+	}
+	vol.Close()
 }
 
 func TestMountWithPassword(t *testing.T) {

@@ -92,11 +92,16 @@ installed, reuse its service and version instead of replacing it.
 - `internal/winioctl`: mount/unmount/list/version encoding and tests: done.
 - `internal/windriver`: service detection, install/start, pinned hash check: done.
 - `internal/yk` Windows HID transport: done (compile-checked, not yet tested on hardware).
-- `internal/winmount`: salt read, password derivation, drive selection and IOCTL bridge: done.
+- `internal/winmount`: salt read, password format v2, legacy v1 detection and
+  automatic header update on read-write mount, drive selection and IOCTL bridge: done.
 - `internal/winformat`: `format.com` wrapper for exFAT/NTFS.
-- `cmd/ykvera-win`: `mount`, `unmount`, `list`, `status`, `create`, `change-password`, `install-driver`, `uninstall-driver`.
+- `cmd/ykvera-win`: `mount`, `unmount`, `list`, `status`, `create`,
+  `change-password`, `show-password`, `install-driver`, `uninstall-driver`.
 - Driver ownership marker: `%ProgramData%\ykVera\driver-owned.json`; uninstall removes only a driver installed by ykVera.
 - `platform/windows/installer/ykVera.iss`: Inno Setup 6.3+ installer.
+- Password format v2: `hex(PBKDF2-SHA512(passphrase, "ykvera-v2" || response, 500k))`; Create asks for the passphrase twice and refuses to overwrite an existing file.
+- Legacy v1 volumes with a passphrase are updated to v2 on read-write mount or
+  change-password, without an extra YubiKey touch.
 - GUI: native Win32 dashboard with the four macOS actions (Create, Mount, Change password, Permissions), modal sheets, volume list and log.
 
 ## Usage
@@ -109,6 +114,7 @@ installed, reuse its service and version instead of replacing it.
 .\dist\windows-x64\ykvera-win.exe mount -passphrase -ro C:\vault.hc
 .\dist\windows-x64\ykvera-win.exe create -size 20G -fs exfat -label Vault C:\vault.hc
 .\dist\windows-x64\ykvera-win.exe change-password -passphrase C:\vault.hc
+.\dist\windows-x64\ykvera-win.exe show-password -passphrase C:\vault.hc
 .\dist\windows-x64\ykvera-win.exe list
 .\dist\windows-x64\ykvera-win.exe unmount D:
 .\dist\windows-x64\ykvera-win.exe status

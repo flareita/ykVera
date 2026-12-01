@@ -18,7 +18,9 @@ mounted-volumes list, log and footer. The actions use `internal/windriver`,
 `internal/winmount` and `internal/yk` directly:
 
 - **Mount** derives the password from the YubiKey and mounts through the driver.
-- **Create** writes the container, mounts it and formats it with `format.com`.
+  A legacy v1 volume with a passphrase is updated to v2 on read-write mount.
+- **Create** writes the container, mounts it and formats it with `format.com`;
+  the passphrase is asked twice.
 - **Change password** rekeys the volume with `internal/vc`.
 - **Permissions** checks the service, offers install/start and a YubiKey test,
   and can restart the app elevated.

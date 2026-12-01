@@ -28,6 +28,7 @@ Usage:
   ykvera-win status
   ykvera-win create          [flags] FILE
   ykvera-win change-password [flags] FILE
+  ykvera-win show-password   [flags] FILE
   ykvera-win install-driver  [-driver PATH]
   ykvera-win uninstall-driver
   ykvera-win hid-diagnose
@@ -86,6 +87,8 @@ func main() {
 		err = cmdCreate(os.Args[2:])
 	case "change-password", "passwd", "change":
 		err = cmdChangePassword(os.Args[2:])
+	case "show-password", "password", "display-password":
+		err = cmdShowPassword(os.Args[2:])
 	case "install-driver":
 		err = cmdInstallDriver(os.Args[2:])
 	case "uninstall-driver":
@@ -153,18 +156,33 @@ func cmdMount(args []string) error {
 	}
 	defer driver.Close()
 
+	unlocker := winmount.NewPassphraseUnlocker(*slot, phrase, func() {
+		fmt.Fprintln(os.Stderr, "Touch your YubiKey.")
+	})
+	defer unlocker.Close()
+	var legacy winmount.PasswordFunc
+	if len(phrase) > 0 {
+		legacy = unlocker.V1
+	}
+
 	result, err := winmount.Mount(winmount.Options{
-		Path:            abs,
-		PasswordFunc:    yubiKeyPassword(*slot, phrase),
-		PIM:             *pim,
-		DriveNo:         driveNo,
-		ReadOnly:        *readOnly,
-		Label:           *label,
-		UseBackupHeader: *backup,
-		Driver:          driver,
+		Path:               abs,
+		PasswordFunc:       unlocker.V2,
+		LegacyPasswordFunc: legacy,
+		PIM:                *pim,
+		DriveNo:            driveNo,
+		ReadOnly:           *readOnly,
+		Label:              *label,
+		UseBackupHeader:    *backup,
+		Driver:             driver,
 	})
 	if err != nil {
 		return err
+	}
+	if result.Updated {
+		fmt.Fprintf(os.Stderr, "Updated %s from password format v1 to v2.\n", abs)
+	} else if result.Legacy && !*readOnly {
+		fmt.Fprintf(os.Stderr, "warning: could not update %s from password format v1 to v2.\n", abs)
 	}
 	fmt.Printf("Mounted %s at %s\n", abs, result.DriveLetter)
 	return nil
@@ -302,20 +320,6 @@ func cmdStatus() error {
 	}
 	fmt.Printf("driver version: 0x%04x (expected 0x%04x)\n", version, winioctl.SupportedDriverVersion)
 	return nil
-}
-
-func yubiKeyPassword(slot int, phrase []byte) winmount.PasswordFunc {
-	return func(salt []byte) ([]byte, error) {
-		fmt.Fprintf(os.Stderr, "Asking YubiKey (slot %d)...\n", slot)
-		response, err := yk.ChallengeResponse(slot, salt, func() {
-			fmt.Fprintln(os.Stderr, "Touch your YubiKey.")
-		})
-		if err != nil {
-			return nil, err
-		}
-		defer clear(response)
-		return yk.Password(response, phrase), nil
-	}
 }
 
 func readSecret(prompt string) ([]byte, error) {

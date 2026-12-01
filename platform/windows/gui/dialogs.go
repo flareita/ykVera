@@ -77,7 +77,7 @@ func (a *app) openCreate() {
 	modal := ui.NewModal(a.wnd,
 		ui.OptsModal().
 			Title("Create volume").
-			Size(ui.Dpi(620, 440)).
+			Size(ui.Dpi(620, 470)).
 			Style(modalStyle),
 	)
 
@@ -123,13 +123,17 @@ func (a *app) openCreate() {
 	phrase := ui.NewEdit(modal,
 		ui.OptsEdit().Position(ui.Dpi(160, 248)).Width(ui.DpiX(440)).
 			CtrlStyle(co.ES_PASSWORD|co.ES_AUTOHSCROLL))
+	ui.NewStatic(modal, ui.OptsStatic().Text("Repeat passphrase").Position(ui.Dpi(20, 282)))
+	confirm := ui.NewEdit(modal,
+		ui.OptsEdit().Position(ui.Dpi(160, 280)).Width(ui.DpiX(440)).
+			CtrlStyle(co.ES_PASSWORD|co.ES_AUTOHSCROLL))
 
-	status := newReadOnlyBox(modal, 20, 285, 580, 60)
+	status := newReadOnlyBox(modal, 20, 315, 580, 60)
 
 	cancel := ui.NewButton(modal,
-		ui.OptsButton().Text("Cancel").Position(ui.Dpi(420, 375)).Width(ui.DpiX(90)))
+		ui.OptsButton().Text("Cancel").Position(ui.Dpi(420, 405)).Width(ui.DpiX(90)))
 	create := ui.NewButton(modal,
-		ui.OptsButton().Text("Create").Position(ui.Dpi(520, 375)).Width(ui.DpiX(90)))
+		ui.OptsButton().Text("Create").Position(ui.Dpi(520, 405)).Width(ui.DpiX(90)))
 
 	choose.On().BnClicked(func() {
 		if selected, err := saveFileDialog(modal.Hwnd(), "Create a VeraCrypt volume", "vault.hc"); err != nil {
@@ -143,7 +147,7 @@ func (a *app) openCreate() {
 		a.createAction(modal, status, cancel, create,
 			path.Text(), size.Text(), unit.CurrentText(), pim.Text(),
 			slot.SelectedIndex()+1, fs.CurrentText(), cipher.CurrentText(),
-			label.Text(), quick.IsChecked(), noFormat.IsChecked(), phrase.Text())
+			label.Text(), quick.IsChecked(), noFormat.IsChecked(), phrase.Text(), confirm.Text())
 	})
 
 	modal.ShowModal()
