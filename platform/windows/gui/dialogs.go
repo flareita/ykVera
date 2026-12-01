@@ -20,19 +20,20 @@ func closeModal(modal *ui.Modal) {
 }
 
 func (a *app) openMount() {
+	s := a.theme.newSkin(colorWindow)
 	modal := ui.NewModal(a.wnd,
 		ui.OptsModal().
+			ClassBrush(a.theme.brush(colorWindow)).
 			Title("Mount volume").
 			Size(ui.Dpi(540, 340)).
 			Style(modalStyle),
 	)
 
-	ui.NewStatic(modal, ui.OptsStatic().Text("Mount volume").Position(ui.Dpi(20, 15)))
+	s.label(modal, "Mount volume", 20, 12, 400, 30, a.theme.fonts.sheet, colorText, colorWindow, co.SS_LEFT)
 	ui.NewStatic(modal, ui.OptsStatic().Text("File").Position(ui.Dpi(20, 55)))
 	path := ui.NewEdit(modal,
-		ui.OptsEdit().Position(ui.Dpi(80, 53)).Width(ui.DpiX(360)))
-	choose := ui.NewButton(modal,
-		ui.OptsButton().Text("Choose...").Position(ui.Dpi(450, 51)).Width(ui.DpiX(70)))
+		ui.OptsEdit().Position(ui.Dpi(80, 53)).Width(ui.DpiX(350)))
+	choose := s.button(modal, buttonPlain, "Choose...", 440, 51, 80, 26, colorWindow)
 
 	ui.NewStatic(modal, ui.OptsStatic().Text("YubiKey slot").Position(ui.Dpi(20, 90)))
 	slot := ui.NewComboBox(modal,
@@ -49,12 +50,11 @@ func (a *app) openMount() {
 	readonly := ui.NewCheckBox(modal,
 		ui.OptsCheckBox().Text("Read-only").Position(ui.Dpi(20, 158)))
 
-	status := newReadOnlyBox(modal, 20, 190, 500, 60)
+	status := newReadOnlyBox(modal, 20, 190, 500, 60, true)
+	s.text(status, a.theme.fonts.body, colorText, colorCard)
 
-	cancel := ui.NewButton(modal,
-		ui.OptsButton().Text("Cancel").Position(ui.Dpi(330, 275)).Width(ui.DpiX(90)))
-	mount := ui.NewButton(modal,
-		ui.OptsButton().Text("Mount").Position(ui.Dpi(430, 275)).Width(ui.DpiX(90)))
+	cancel := s.button(modal, buttonPlain, "Cancel", 330, 272, 90, 30, colorWindow)
+	mount := s.button(modal, buttonPrimary, "Mount", 430, 272, 90, 30, colorWindow)
 
 	choose.On().BnClicked(func() {
 		if selected, err := openFileDialog(modal.Hwnd(), "Choose a VeraCrypt volume"); err != nil {
@@ -70,23 +70,25 @@ func (a *app) openMount() {
 			path.Text(), slotNo, pim.Text(), phrase.Text(), readonly.IsChecked())
 	})
 
+	s.attach(modal, nil)
 	modal.ShowModal()
 }
 
 func (a *app) openCreate() {
+	s := a.theme.newSkin(colorWindow)
 	modal := ui.NewModal(a.wnd,
 		ui.OptsModal().
+			ClassBrush(a.theme.brush(colorWindow)).
 			Title("Create volume").
 			Size(ui.Dpi(620, 470)).
 			Style(modalStyle),
 	)
 
-	ui.NewStatic(modal, ui.OptsStatic().Text("Create volume").Position(ui.Dpi(20, 15)))
+	s.label(modal, "Create volume", 20, 12, 400, 30, a.theme.fonts.sheet, colorText, colorWindow, co.SS_LEFT)
 	ui.NewStatic(modal, ui.OptsStatic().Text("File").Position(ui.Dpi(20, 55)))
 	path := ui.NewEdit(modal,
-		ui.OptsEdit().Position(ui.Dpi(80, 53)).Width(ui.DpiX(440)))
-	choose := ui.NewButton(modal,
-		ui.OptsButton().Text("Choose...").Position(ui.Dpi(530, 51)).Width(ui.DpiX(70)))
+		ui.OptsEdit().Position(ui.Dpi(80, 53)).Width(ui.DpiX(430)))
+	choose := s.button(modal, buttonPlain, "Choose...", 520, 51, 80, 26, colorWindow)
 	if home, err := os.UserHomeDir(); err == nil {
 		path.SetText(filepath.Join(home, "vault.hc"))
 	}
@@ -128,12 +130,11 @@ func (a *app) openCreate() {
 		ui.OptsEdit().Position(ui.Dpi(160, 280)).Width(ui.DpiX(440)).
 			CtrlStyle(co.ES_PASSWORD|co.ES_AUTOHSCROLL))
 
-	status := newReadOnlyBox(modal, 20, 315, 580, 60)
+	status := newReadOnlyBox(modal, 20, 315, 580, 60, true)
+	s.text(status, a.theme.fonts.body, colorText, colorCard)
 
-	cancel := ui.NewButton(modal,
-		ui.OptsButton().Text("Cancel").Position(ui.Dpi(420, 405)).Width(ui.DpiX(90)))
-	create := ui.NewButton(modal,
-		ui.OptsButton().Text("Create").Position(ui.Dpi(520, 405)).Width(ui.DpiX(90)))
+	cancel := s.button(modal, buttonPlain, "Cancel", 420, 402, 90, 30, colorWindow)
+	create := s.button(modal, buttonPrimary, "Create", 520, 402, 90, 30, colorWindow)
 
 	choose.On().BnClicked(func() {
 		if selected, err := saveFileDialog(modal.Hwnd(), "Create a VeraCrypt volume", "vault.hc"); err != nil {
@@ -150,23 +151,25 @@ func (a *app) openCreate() {
 			label.Text(), quick.IsChecked(), noFormat.IsChecked(), phrase.Text(), confirm.Text())
 	})
 
+	s.attach(modal, nil)
 	modal.ShowModal()
 }
 
 func (a *app) openChangePassword() {
+	s := a.theme.newSkin(colorWindow)
 	modal := ui.NewModal(a.wnd,
 		ui.OptsModal().
+			ClassBrush(a.theme.brush(colorWindow)).
 			Title("Change password").
 			Size(ui.Dpi(620, 470)).
 			Style(modalStyle),
 	)
 
-	ui.NewStatic(modal, ui.OptsStatic().Text("Change password").Position(ui.Dpi(20, 15)))
+	s.label(modal, "Change password", 20, 12, 400, 30, a.theme.fonts.sheet, colorText, colorWindow, co.SS_LEFT)
 	ui.NewStatic(modal, ui.OptsStatic().Text("Volume file").Position(ui.Dpi(20, 55)))
 	path := ui.NewEdit(modal,
-		ui.OptsEdit().Position(ui.Dpi(110, 53)).Width(ui.DpiX(410)))
-	choose := ui.NewButton(modal,
-		ui.OptsButton().Text("Choose...").Position(ui.Dpi(530, 51)).Width(ui.DpiX(70)))
+		ui.OptsEdit().Position(ui.Dpi(110, 53)).Width(ui.DpiX(400)))
+	choose := s.button(modal, buttonPlain, "Choose...", 520, 51, 80, 26, colorWindow)
 
 	ui.NewStatic(modal, ui.OptsStatic().Text("YubiKey slot").Position(ui.Dpi(20, 90)))
 	slot := ui.NewComboBox(modal,
@@ -197,12 +200,11 @@ func (a *app) openChangePassword() {
 	newPIM := ui.NewEdit(modal,
 		ui.OptsEdit().Position(ui.Dpi(180, 263)).Width(ui.DpiX(100)))
 
-	status := newReadOnlyBox(modal, 20, 300, 580, 60)
+	status := newReadOnlyBox(modal, 20, 300, 580, 60, true)
+	s.text(status, a.theme.fonts.body, colorText, colorCard)
 
-	cancel := ui.NewButton(modal,
-		ui.OptsButton().Text("Cancel").Position(ui.Dpi(420, 395)).Width(ui.DpiX(90)))
-	change := ui.NewButton(modal,
-		ui.OptsButton().Text("Change").Position(ui.Dpi(520, 395)).Width(ui.DpiX(90)))
+	cancel := s.button(modal, buttonPlain, "Cancel", 420, 392, 90, 30, colorWindow)
+	change := s.button(modal, buttonPrimary, "Change", 520, 392, 90, 30, colorWindow)
 
 	choose.On().BnClicked(func() {
 		if selected, err := openFileDialog(modal.Hwnd(), "Choose a VeraCrypt volume"); err != nil {
@@ -218,40 +220,38 @@ func (a *app) openChangePassword() {
 			mode.SelectedIndex(), newPhrase.Text(), confirm.Text(), newPIM.Text())
 	})
 
+	s.attach(modal, nil)
 	modal.ShowModal()
 }
 
 func (a *app) openPermissions() {
+	s := a.theme.newSkin(colorWindow)
 	modal := ui.NewModal(a.wnd,
 		ui.OptsModal().
+			ClassBrush(a.theme.brush(colorWindow)).
 			Title("Permissions").
 			Size(ui.Dpi(620, 360)).
 			Style(modalStyle),
 	)
 
-	ui.NewStatic(modal, ui.OptsStatic().Text("Permissions").Position(ui.Dpi(20, 15)))
+	s.label(modal, "Permissions", 20, 12, 400, 30, a.theme.fonts.sheet, colorText, colorWindow, co.SS_LEFT)
 	ui.NewStatic(modal,
 		ui.OptsStatic().
 			Text("Windows needs the signed VeraCrypt driver running. Install it once; later starts reuse it.").
 			Position(ui.Dpi(20, 50)).
 			Size(ui.Dpi(580, 36)))
 
-	status := newReadOnlyBox(modal, 20, 95, 580, 110)
-	modal.On().WmCreate(func(_ ui.WmCreate) int {
+	status := newReadOnlyBox(modal, 20, 95, 580, 110, true)
+	s.text(status, a.theme.fonts.body, colorText, colorCard)
+	s.attach(modal, func() {
 		status.SetText(a.permissionsStatus())
-		return 0
 	})
 
-	install := ui.NewButton(modal,
-		ui.OptsButton().Text("Install / start driver").Position(ui.Dpi(20, 225)).Width(ui.DpiX(160)))
-	recheck := ui.NewButton(modal,
-		ui.OptsButton().Text("Recheck").Position(ui.Dpi(190, 225)).Width(ui.DpiX(90)))
-	test := ui.NewButton(modal,
-		ui.OptsButton().Text("Test YubiKey slot 1").Position(ui.Dpi(290, 225)).Width(ui.DpiX(150)))
-	elevate := ui.NewButton(modal,
-		ui.OptsButton().Text("Restart as administrator").Position(ui.Dpi(20, 260)).Width(ui.DpiX(180)))
-	closeBtn := ui.NewButton(modal,
-		ui.OptsButton().Text("Close").Position(ui.Dpi(520, 260)).Width(ui.DpiX(90)))
+	install := s.button(modal, buttonPrimary, "Install / start driver", 20, 222, 160, 30, colorWindow)
+	recheck := s.button(modal, buttonPlain, "Recheck", 190, 222, 90, 30, colorWindow)
+	test := s.button(modal, buttonPlain, "Test YubiKey slot 1", 290, 222, 150, 30, colorWindow)
+	elevate := s.button(modal, buttonPlain, "Restart as administrator", 20, 257, 180, 30, colorWindow)
+	closeBtn := s.button(modal, buttonPlain, "Close", 520, 257, 90, 30, colorWindow)
 
 	install.On().BnClicked(func() {
 		a.installDriverAction(modal, status)

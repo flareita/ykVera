@@ -1,6 +1,29 @@
 # ykVera for Windows
 
-Status: Windows port in progress on the `ykVera-win` branch.
+Status: Windows port on the `ykVera-win` branch. Release notes:
+[RELEASE_NOTES.md](RELEASE_NOTES.md).
+
+## Branch policy
+
+The Windows port lives on its own branch; `main` is the macOS app.
+
+- Merge `main` into `ykVera-win`, never the other way, so shared fixes in
+  `internal/vc` and `internal/yk` reach Windows without Windows code reaching
+  `main`.
+- Windows code stays in Windows-only paths: `cmd/ykvera-win/`,
+  `internal/win*`, `internal/yk/hid_windows*.go`, `platform/windows/`,
+  `scripts/*windows*`, `scripts/build-installer.py`,
+  `scripts/vendor-veracrypt-driver.py`, `third_party/veracrypt-driver/`.
+- Do not edit the root `README.md` or `RELEASE_NOTES.md` here: they belong to
+  the macOS app. Windows docs and release notes are in this folder.
+- The branch changes only three shared files: `.gitignore` (Windows build
+  output), `internal/yk/hid_other.go` (build tag) and `internal/yk/proto.go`
+  (`yk.Present`). Keep it that way; a change to the shared core belongs on
+  `main` first.
+- The Windows GUI is a separate Go module (`platform/windows/gui/go.mod`), so
+  its dependencies never enter the root `go.mod`.
+- Windows has its own version (`AppVersion` in the installer,
+  `buildVersion` in the GUI, `VERSION` in `scripts/build-installer.py`).
 
 ## Architecture
 
@@ -102,7 +125,14 @@ installed, reuse its service and version instead of replacing it.
 - Password format v2: `hex(PBKDF2-SHA512(passphrase, "ykvera-v2" || response, 500k))`; Create asks for the passphrase twice and refuses to overwrite an existing file.
 - Legacy v1 volumes with a passphrase are updated to v2 on read-write mount or
   change-password, without an extra YubiKey touch.
-- GUI: native Win32 dashboard with the four macOS actions (Create, Mount, Change password, Permissions), modal sheets, volume list and log.
+- GUI: native Win32 dashboard with the macOS look and the four macOS actions
+  (Create, Mount, Change password, Permissions), modal sheets, mounted-volumes
+  list and log.
+- Unmount follows VeraCrypt's `UnmountVolume`: it closes the Explorer windows
+  on the drive, announces the drive as removed so Explorer drops its handles,
+  retries for about 1.5 s while files are open and announces the drive again
+  if the dismount fails. When files stay open, the Restart Manager names the
+  programs that hold them.
 
 ## Usage
 
@@ -125,6 +155,8 @@ executable; `-no-install` uses an already running driver.
 
 ## Not implemented yet
 
+- Volumes with a plain password and no YubiKey.
+- Create without elevation: `format.com` needs administrator rights.
 - Formatting a new volume uses `format.com` after mounting it through the driver,
   so it needs a Windows test; the unformatted-volume dialog may appear first.
 - Installer execution and code signing on a Windows host.

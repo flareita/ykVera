@@ -332,7 +332,9 @@ func parseDrive(value string) (int, error) {
 	if value == "" {
 		return -1, nil
 	}
-	value = strings.TrimSuffix(strings.ToUpper(strings.TrimSpace(value)), ":")
+	value = strings.TrimSpace(strings.ToUpper(value))
+	value = strings.TrimRight(value, `\`)
+	value = strings.TrimSuffix(value, ":")
 	if len(value) == 1 && value[0] >= 'A' && value[0] <= 'Z' {
 		return int(value[0] - 'A'), nil
 	}

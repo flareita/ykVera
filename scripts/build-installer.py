@@ -9,9 +9,10 @@ Run from WSL with the repo under /mnt/c:
 
     python3 scripts/build-installer.py --arch x64
 
-The script needs Inno Setup 6.3+ (ISCC). If the repo is in the WSL filesystem
-(not under /mnt/c), ISCC cannot read it: build the payload here, copy
-dist/windows-<arch> to Windows, and run this script there.
+The script needs Inno Setup 6.3+ (ISCC). ISCC is a Windows program and cannot
+read the WSL filesystem: when the repo is not under /mnt/c, the script copies
+the installer script, LICENSE, NOTICE and the payload to a folder in the
+Windows %TEMP%, compiles there and copies the installer back to dist/.
 """
 
 from __future__ import annotations
@@ -98,7 +99,12 @@ def find_iscc(explicit: str | None) -> str:
     if found:
         return found
 
-    for candidate in ISCC_CANDIDATES:
+    candidates = list(ISCC_CANDIDATES)
+    # Per-user installs (winget's default) go under %LOCALAPPDATA%\Programs.
+    if os.environ.get("LOCALAPPDATA"):
+        candidates.append(Path(os.environ["LOCALAPPDATA"]) / "Programs/Inno Setup 6/ISCC.exe")
+    candidates.extend(Path("/mnt/c/Users").glob("*/AppData/Local/Programs/Inno Setup 6/ISCC.exe"))
+    for candidate in candidates:
         if candidate.is_file():
             return str(candidate)
 
@@ -113,26 +119,58 @@ def build_payload(arch: str, no_vendor: bool) -> None:
     run(cmd, ROOT)
 
 
+def windows_temp_dir() -> Path:
+    """Returns the Windows %TEMP% folder as a WSL path."""
+    result = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-Command", "[IO.Path]::GetTempPath()"],
+        text=True,
+        capture_output=True,
+    )
+    temp = result.stdout.strip()
+    if result.returncode != 0 or not temp:
+        fail("cannot find the Windows %TEMP% folder (is WSL interop enabled?)")
+    return Path(to_host_path(temp))
+
+
+def stage_for_windows(arch: str) -> Path:
+    """Copies what ykVera.iss reads to a Windows folder, keeping the layout
+    its relative paths expect (../../../LICENSE, ../../../dist)."""
+    stage = windows_temp_dir() / "ykvera-installer-build"
+    if stage.exists():
+        shutil.rmtree(stage)
+    say(f"staging installer sources in {to_windows_path(stage)}")
+    (stage / ISS.relative_to(ROOT)).parent.mkdir(parents=True)
+    shutil.copy2(ISS, stage / ISS.relative_to(ROOT))
+    for name in ("LICENSE", "NOTICE"):
+        shutil.copy2(ROOT / name, stage / name)
+    shutil.copytree(DIST / f"windows-{arch}", stage / "dist" / f"windows-{arch}")
+    return stage
+
+
 def build_installer(arch: str, iscc: str) -> Path:
     source = DIST / f"windows-{arch}"
     if not (source / "ykVera.exe").is_file() or not (source / "ykvera-win.exe").is_file():
         fail(f"payload missing in {source}; run scripts/build-windows.py --arch {arch}")
 
-    source_win = to_windows_path(source)
-    iss_win = to_windows_path(ISS)
+    root = ROOT
+    if to_windows_path(ROOT) is None:
+        root = stage_for_windows(arch)
+    source_win = to_windows_path(root / "dist" / f"windows-{arch}")
+    iss_win = to_windows_path(root / ISS.relative_to(ROOT))
     if source_win is None or iss_win is None:
-        fail(
-            "Inno Setup is a Windows program and cannot read this path from WSL.\n"
-            "Move/clone the repo under /mnt/c, or build the payload here and run "
-            "scripts/build-installer.py on Windows."
-        )
+        fail("Inno Setup cannot read the staged sources")
 
     say(f"compiling installer for {arch}")
-    run([iscc, f"/DSourceDir={source_win}", f"/DArch={arch}", iss_win], ROOT)
+    run([iscc, f"/DSourceDir={source_win}", f"/DArch={arch}", iss_win], root)
 
-    output = DIST / f"ykVera-{VERSION}-{arch}-setup.exe"
-    if not output.is_file():
-        fail(f"installer was not produced at {output}")
+    name = f"ykVera-{VERSION}-{arch}-setup.exe"
+    built = root / "dist" / name
+    if not built.is_file():
+        fail(f"installer was not produced at {built}")
+    output = DIST / name
+    if built != output:
+        shutil.copy2(built, output)
+        shutil.rmtree(root)
     say(f"installer: {output}")
     return output
 

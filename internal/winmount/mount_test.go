@@ -19,6 +19,9 @@ type fakeDriver struct {
 	forced    bool
 	volumes   []winioctl.Volume
 	mountErr  error
+
+	unmountErrs  []error
+	unmountCalls int
 }
 
 func (f *fakeDriver) Mount(opts winioctl.MountOptions) (winioctl.MountResult, error) {
@@ -33,6 +36,12 @@ func (f *fakeDriver) Mount(opts winioctl.MountOptions) (winioctl.MountResult, er
 func (f *fakeDriver) Unmount(driveNo int, force bool) error {
 	f.unmounted = driveNo
 	f.forced = force
+	f.unmountCalls++
+	if len(f.unmountErrs) > 0 {
+		err := f.unmountErrs[0]
+		f.unmountErrs = f.unmountErrs[1:]
+		return err
+	}
 	return nil
 }
 
@@ -295,5 +304,46 @@ func TestUnmountAndList(t *testing.T) {
 	}
 	if len(vols) != 1 || vols[0].DriveNo != 4 {
 		t.Errorf("volumes = %+v", vols)
+	}
+}
+
+func fastUnmountRetries(t *testing.T, retries int) {
+	t.Helper()
+	oldRetries, oldDelay := unmountRetries, unmountRetryDelay
+	unmountRetries, unmountRetryDelay = retries, 0
+	t.Cleanup(func() { unmountRetries, unmountRetryDelay = oldRetries, oldDelay })
+}
+
+func TestUnmountRetriesWhileFilesOpen(t *testing.T) {
+	fastUnmountRetries(t, 5)
+	driver := &fakeDriver{unmountErrs: []error{winioctl.ErrFilesOpen, winioctl.ErrFilesOpen}}
+	if err := Unmount(driver, 4, false); err != nil {
+		t.Fatal(err)
+	}
+	if driver.unmountCalls != 3 || driver.forced {
+		t.Errorf("calls = %d forced=%v", driver.unmountCalls, driver.forced)
+	}
+}
+
+func TestUnmountGivesUpWhileFilesOpen(t *testing.T) {
+	fastUnmountRetries(t, 2)
+	errs := []error{winioctl.ErrFilesOpen, winioctl.ErrFilesOpen, winioctl.ErrFilesOpen, nil}
+	driver := &fakeDriver{unmountErrs: errs}
+	if err := Unmount(driver, 4, false); !errors.Is(err, winioctl.ErrFilesOpen) {
+		t.Fatalf("err = %v, want ErrFilesOpen", err)
+	}
+	if driver.unmountCalls != 3 {
+		t.Errorf("calls = %d, want 3", driver.unmountCalls)
+	}
+}
+
+func TestUnmountDoesNotRetryOtherErrors(t *testing.T) {
+	fastUnmountRetries(t, 5)
+	driver := &fakeDriver{unmountErrs: []error{winioctl.ErrNotMounted}}
+	if err := Unmount(driver, 4, false); !errors.Is(err, winioctl.ErrNotMounted) {
+		t.Fatalf("err = %v", err)
+	}
+	if driver.unmountCalls != 1 {
+		t.Errorf("calls = %d, want 1", driver.unmountCalls)
 	}
 }

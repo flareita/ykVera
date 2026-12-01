@@ -247,7 +247,6 @@ const passphraseSaltPrefix = "ykvera-v2"
 // contain the passphrase, and recovering the passphrase from it needs the
 // YubiKey response and a slow guess per candidate. Typing this password into
 // stock VeraCrypt opens the volume.
-
 func Password(response []byte, passphrase []byte) []byte {
 	if len(passphrase) == 0 {
 		pw := make([]byte, hex.EncodedLen(len(response)))

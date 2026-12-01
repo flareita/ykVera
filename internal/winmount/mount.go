@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"ykvera/internal/vc"
 	"ykvera/internal/winioctl"
@@ -156,15 +157,46 @@ func constantPassword(password []byte) vc.PasswordFunc {
 	}
 }
 
-// Unmount dismounts the volume at driveNo.
+// Unmount retry policy, as in VeraCrypt's UnmountVolume: Explorer, the search
+// indexer and antivirus often hold a handle for a moment after the user closes
+// the last window, so the first attempt can fail with "files open".
+var (
+	unmountRetries    = 30
+	unmountRetryDelay = 50 * time.Millisecond
+	// Time for Explorer to close the windows asked to close before dismounting.
+	explorerCloseDelay = 250 * time.Millisecond
+)
+
+// Unmount dismounts the volume at driveNo. Before asking the driver it closes
+// the Explorer windows showing the drive and tells Explorer the drive is
+// gone, as VeraCrypt does, so Explorer releases its handles. Without force, a "files open" answer is retried briefly
+// before ErrFilesOpen is returned.
 func Unmount(driver Driver, driveNo int, force bool) error {
 	if driver == nil {
 		return errors.New("winmount: nil driver")
 	}
-	if err := driver.Unmount(driveNo, force); err != nil {
+	letter := string(rune('A'+driveNo)) + ":"
+	if closeExplorerWindows(driveNo) > 0 {
+		time.Sleep(explorerCloseDelay)
+	}
+	// As VeraCrypt's BroadcastDeviceChange: Explorer keeps directory handles
+	// on every drive shown in the navigation pane and ignores
+	// DBT_DEVICEREMOVEPENDING; only "drive removed" makes it let go. If the
+	// dismount fails, the drive is announced again.
+	notifyDriveRemovedSync(letter)
+	notifyDriveRemovePending(driveNo)
+
+	err := driver.Unmount(driveNo, force)
+	for i := 0; i < unmountRetries && !force && errors.Is(err, winioctl.ErrFilesOpen); i++ {
+		time.Sleep(unmountRetryDelay)
+		err = driver.Unmount(driveNo, false)
+	}
+	if err != nil {
+		notifyDriveAdded(letter)
 		return err
 	}
-	notifyDriveRemoved(string(rune('A'+driveNo)) + ":")
+	notifyDriveRemoveComplete(driveNo)
+	notifyDriveRemovedSync(letter)
 	return nil
 }
 

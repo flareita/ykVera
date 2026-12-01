@@ -69,6 +69,7 @@ func (a *app) mountAction(
 		result, err := winmount.Mount(winmount.Options{
 			Path:               path,
 			PIM:                pim,
+			DriveNo:            -1, // first free letter; 0 would be A:
 			ReadOnly:           readOnly,
 			Driver:             driver,
 			PasswordFunc:       unlocker.V2,
@@ -87,6 +88,7 @@ func (a *app) mountAction(
 		return nil
 	}, func() {
 		a.logf("mounted %s at %s", path, mountedAt)
+		a.setStatus(statusOK, "Mounted "+filepath.Base(path)+" at "+mountedAt+".")
 	})
 }
 
@@ -188,6 +190,7 @@ func (a *app) createAction(
 			Path:     path,
 			Password: captured,
 			PIM:      pim,
+			DriveNo:  -1, // first free letter; 0 would be A:
 			Driver:   driver,
 		})
 		if err != nil {
@@ -196,16 +199,17 @@ func (a *app) createAction(
 
 		setStatus("Formatting " + result.DriveLetter + "...")
 		if err := winformat.Volume(result.DriveLetter, fs, label); err != nil {
-			_ = driver.Unmount(result.DriveNo, true)
+			_ = winmount.Unmount(driver, result.DriveNo, true)
 			return err
 		}
-		if err := driver.Unmount(result.DriveNo, false); err != nil {
+		if err := winmount.Unmount(driver, result.DriveNo, false); err != nil {
 			return err
 		}
 		setStatus("Created " + path)
 		return nil
 	}, func() {
 		a.logf("created %s", path)
+		a.setStatus(statusOK, "Created "+path+".")
 	})
 }
 
@@ -300,6 +304,7 @@ func (a *app) changeAction(
 		return err
 	}, func() {
 		a.logf("password changed for %s", path)
+		a.setStatus(statusOK, "Password changed for "+filepath.Base(path)+".")
 	})
 }
 
