@@ -75,7 +75,7 @@ func DefaultSourcePath() (string, error) {
 			return candidate, nil
 		}
 	}
-	return "", fmt.Errorf("windriver: %s not found near %s; run scripts/vendor-veracrypt-driver.py", DriverFileName, dir)
+	return "", fmt.Errorf("windriver: %s not found near %s, run scripts/vendor-veracrypt-driver.py", DriverFileName, dir)
 }
 
 // ExpectedSHA256ForArch returns the pinned hash for a GOARCH.

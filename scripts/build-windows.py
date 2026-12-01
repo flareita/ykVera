@@ -5,10 +5,9 @@
     python3 scripts/build-windows.py --arch all
     python3 scripts/build-windows.py --arch arm64 --no-vendor
 
-Outputs:
-    dist/windows-<arch>/ykVera.exe
-    dist/windows-<arch>/ykvera-win.exe
-    dist/windows-<arch>/driver/veracrypt.sys
+Outputs in dist/windows-<arch>/: ykVera.exe, ykvera-win.exe, driver/,
+licenses/, THIRD_PARTY_NOTICES.md. The installer is built by
+scripts/build-installer.py.
 """
 
 from __future__ import annotations
@@ -32,6 +31,19 @@ def say(message: str) -> None:
 def run(cmd: list[str], cwd: Path, env: dict[str, str] | None = None) -> None:
     print("    $", " ".join(str(part) for part in cmd), flush=True)
     subprocess.run(cmd, cwd=cwd, env=env, check=True)
+
+
+# License texts shipped with the Windows build (see
+# platform/windows/THIRD_PARTY_NOTICES.md). The shared ones come from LICENSES/,
+# the Windows-only ones from platform/windows/licenses/.
+LICENSE_FILES = (
+    ROOT / "LICENSES/BSD-3-Clause-Go.txt",
+    ROOT / "LICENSES/BSD-3-Clause-go-encryptions-serpent.txt",
+    ROOT / "LICENSES/BSD-3-Clause-go-encryptions-xts.txt",
+    ROOT / "LICENSES/BSD-2-Clause-ykpers.txt",
+    ROOT / "LICENSES/VeraCrypt-License.txt",
+    ROOT / "platform/windows/licenses/MIT-windigo.txt",
+)
 
 
 def build_arch(arch: str, dest: Path, vendor: bool, skip_tidy: bool) -> Path:
@@ -67,6 +79,12 @@ def build_arch(arch: str, dest: Path, vendor: bool, skip_tidy: bool) -> Path:
     for name in ("veracrypt.sys", "License.txt", "NOTICE"):
         shutil.copy2(driver_src / name, driver_out / name)
 
+    licenses_out = out / "licenses"
+    licenses_out.mkdir(exist_ok=True)
+    for path in LICENSE_FILES:
+        shutil.copy2(path, licenses_out / path.name)
+    shutil.copy2(ROOT / "platform/windows/THIRD_PARTY_NOTICES.md", out / "THIRD_PARTY_NOTICES.md")
+
     say(f"built {out}")
     return out
 
@@ -77,24 +95,15 @@ def main() -> int:
     parser.add_argument("--dest", type=Path, default=DEFAULT_DEST)
     parser.add_argument("--no-vendor", action="store_true", help="use existing third_party driver files")
     parser.add_argument("--skip-tidy", action="store_true", help="skip go mod tidy in the GUI module")
-    parser.add_argument("--installer", action="store_true", help="compile the Inno Setup installer (ISCC required)")
     args = parser.parse_args()
 
     if not shutil.which("go"):
         print("error: go not found in PATH", file=sys.stderr)
         return 1
 
-    iscc = os.environ.get("ISCC") or shutil.which("iscc")
-    if args.installer and not iscc:
-        print("error: ISCC (Inno Setup) not found; set ISCC or install Inno Setup 6.3+", file=sys.stderr)
-        return 1
-
     arches = list(ARCHES) if args.arch == "all" else [args.arch]
     for arch in arches:
-        out = build_arch(arch, args.dest.resolve(), not args.no_vendor, args.skip_tidy)
-        if args.installer:
-            run([iscc, f"/DSourceDir={out}", f"/DArch={arch}",
-                 str(ROOT / "platform/windows/installer/ykVera.iss")], ROOT)
+        build_arch(arch, args.dest.resolve(), not args.no_vendor, args.skip_tidy)
     return 0
 
 

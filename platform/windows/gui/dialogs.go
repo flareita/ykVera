@@ -237,7 +237,7 @@ func (a *app) openPermissions() {
 	s.label(modal, "Permissions", 20, 12, 400, 30, a.theme.fonts.sheet, colorText, colorWindow, co.SS_LEFT)
 	ui.NewStatic(modal,
 		ui.OptsStatic().
-			Text("Windows needs the signed VeraCrypt driver running. Install it once; later starts reuse it.").
+			Text("Windows needs the signed VeraCrypt driver running. Install it once, later starts reuse it.").
 			Position(ui.Dpi(20, 50)).
 			Size(ui.Dpi(580, 36)))
 

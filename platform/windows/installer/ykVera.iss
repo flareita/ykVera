@@ -17,7 +17,9 @@
 #endif
 
 #define AppName "ykVera"
-#define AppVersion "1.0.0"
+#define AppVersion "1.0.0-beta"
+; Numeric form for the file version resource.
+#define AppVersionNumeric "1.0.0.0"
 #define AppPublisher "Flare"
 #define AppURL "https://www.flare.it"
 
@@ -25,6 +27,7 @@
 AppId={{8E3B7C1B-3F4A-4F3D-9C2E-6A1D5B7E9F20}
 AppName={#AppName}
 AppVersion={#AppVersion}
+VersionInfoVersion={#AppVersionNumeric}
 AppPublisher={#AppPublisher}
 AppPublisherURL={#AppURL}
 AppSupportURL={#AppURL}
@@ -35,6 +38,7 @@ PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible arm64
 ArchitecturesInstallIn64BitMode=x64compatible arm64
 OutputDir=..\..\..\dist
+SetupIconFile=ykVera.ico
 OutputBaseFilename=ykVera-{#AppVersion}-{#Arch}-setup
 Compression=lzma2/ultra64
 SolidCompression=yes
@@ -55,6 +59,8 @@ Source: "{#SourceDir}\ykvera-win.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\driver\*"; DestDir: "{app}\driver"; Flags: ignoreversion
 Source: "..\..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\..\NOTICE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\licenses\*"; DestDir: "{app}\Licenses"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\ykVera.exe"

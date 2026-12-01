@@ -202,7 +202,7 @@ func cmdChangePassword(args []string) error {
 	if mounted, err := volumeMounted(abs); err != nil {
 		return err
 	} else if mounted {
-		return fmt.Errorf("%s is mounted; unmount it first", abs)
+		return fmt.Errorf("%s is mounted, unmount it first", abs)
 	}
 
 	var oldPhrase []byte

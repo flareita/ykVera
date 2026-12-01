@@ -317,7 +317,7 @@ func (a *app) openDriver(setStatus func(string)) (*winioctl.Driver, error) {
 	}
 
 	if setStatus != nil {
-		setStatus("Driver not running; installing/starting it...")
+		setStatus("Driver not running, installing/starting it...")
 	}
 	if _, err := windriver.EnsureLoaded(windriver.Options{}); err != nil {
 		return nil, fmt.Errorf("driver not available (run as administrator): %w", err)

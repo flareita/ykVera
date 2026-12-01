@@ -12,10 +12,10 @@ The script downloads the official pinned MSI, verifies its SHA-256, extracts the
 unmodified driver package and verifies each file against the hashes in the
 script. The resulting `<arch>/` directories contain:
 
-- `veracrypt.sys` — signed by IDRIX; do not modify;
-- `veracrypt.cat`, `veracrypt.inf` — kept for completeness;
-- `License.txt`, `NOTICE` — VeraCrypt license and notices;
-- `MANIFEST.json` — version, source, hashes and timestamp.
+- `veracrypt.sys`: signed by IDRIX, do not modify
+- `veracrypt.cat`, `veracrypt.inf`: kept for completeness
+- `License.txt`, `NOTICE`: VeraCrypt license and notices
+- `MANIFEST.json`: version, source, hashes, timestamp
 
 The driver binaries are **not tracked by git**. Keep this README tracked and
 leave the generated files out of commits.

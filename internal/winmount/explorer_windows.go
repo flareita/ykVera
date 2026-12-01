@@ -44,7 +44,7 @@ func closeExplorerWindows(driveNo int) int {
 
 	explorerMu.Lock()
 	defer explorerMu.Unlock()
-	// "Y:\" appears in paths and the address bar; "(Y:)" in the title of
+	// "Y:\" appears in paths and the address bar, "(Y:)" in the title of
 	// the drive root ("VAULT (Y:)").
 	explorerNeedle = []string{letter + `:\`, "(" + letter + ":)"}
 	explorerClosed = 0

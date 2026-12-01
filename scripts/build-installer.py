@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
 ISS = ROOT / "platform/windows/installer/ykVera.iss"
 ARCHES = {"x64": "amd64", "arm64": "arm64"}
-VERSION = "1.0.0"
+VERSION = "1.0.0-beta"
 
 ISCC_CANDIDATES = (
     Path(r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe"),
@@ -133,14 +133,14 @@ def windows_temp_dir() -> Path:
 
 
 def stage_for_windows(arch: str) -> Path:
-    """Copies what ykVera.iss reads to a Windows folder, keeping the layout
+    """Copies what ykVera.iss reads (the installer folder, LICENSE, NOTICE,
+    the payload) to a Windows folder, keeping the layout
     its relative paths expect (../../../LICENSE, ../../../dist)."""
     stage = windows_temp_dir() / "ykvera-installer-build"
     if stage.exists():
         shutil.rmtree(stage)
     say(f"staging installer sources in {to_windows_path(stage)}")
-    (stage / ISS.relative_to(ROOT)).parent.mkdir(parents=True)
-    shutil.copy2(ISS, stage / ISS.relative_to(ROOT))
+    shutil.copytree(ISS.parent, stage / ISS.parent.relative_to(ROOT))
     for name in ("LICENSE", "NOTICE"):
         shutil.copy2(ROOT / name, stage / name)
     shutil.copytree(DIST / f"windows-{arch}", stage / "dist" / f"windows-{arch}")

@@ -28,6 +28,7 @@ var (
 	colorDisabledText = win.RGB(160, 156, 150)
 	colorPlainFill    = win.RGB(255, 255, 255)
 	colorPlainBorder  = win.RGB(200, 196, 191)
+	colorLink         = win.RGB(0, 102, 204)
 )
 
 type buttonKind int
@@ -52,7 +53,7 @@ type themedText struct {
 }
 
 type fonts struct {
-	title, sheet, heading, body, button, small, mono win.HFONT
+	title, sheet, heading, body, button, small, link, mono win.HFONT
 }
 
 // theme owns the GDI objects shared by every window. It lives for the whole
@@ -75,6 +76,7 @@ func newTheme() *theme {
 		body:    makeFont("Segoe UI", 14, co.FW_NORMAL),
 		button:  makeFont("Segoe UI", 14, co.FW_SEMIBOLD),
 		small:   makeFont("Segoe UI", 12, co.FW_NORMAL),
+		link:    makeUnderlinedFont("Segoe UI", 12),
 		mono:    makeFont("Consolas", 13, co.FW_NORMAL),
 	}
 	return t
@@ -86,6 +88,22 @@ func makeFont(face string, px int, weight co.FW) win.HFONT {
 		Weight:  weight,
 		CharSet: co.CHARSET_DEFAULT,
 		Quality: co.QUALITY_CLEARTYPE,
+	}
+	lf.SetFaceName(face)
+	font, err := win.CreateFontIndirect(&lf)
+	if err != nil {
+		return 0
+	}
+	return font
+}
+
+func makeUnderlinedFont(face string, px int) win.HFONT {
+	lf := win.LOGFONT{
+		Height:    -int32(ui.DpiY(px)),
+		Weight:    co.FW_NORMAL,
+		Underline: 1,
+		CharSet:   co.CHARSET_DEFAULT,
+		Quality:   co.QUALITY_CLEARTYPE,
 	}
 	lf.SetFaceName(face)
 	font, err := win.CreateFontIndirect(&lf)
