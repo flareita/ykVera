@@ -2,7 +2,7 @@
 
 ykvera creates and mounts VeraCrypt volumes that are unlocked with a YubiKey (HMAC-SHA1 challenge-response) instead of a typed password.
 
-The volumes are ordinary VeraCrypt volumes. To open one without ykvera, use stock VeraCrypt with the password printed by the CLI-only `ykvera show-password` command (see [Recovery](#recovery)). ykvera runs on macOS. For daily use, the companion app `ykVera.app` is the easiest way in (see [The macOS app](#the-macos-app)).
+The volumes are ordinary VeraCrypt volumes. **Program two YubiKeys with the same secret**: either key opens them, so a lost or broken key costs nothing (see [YubiKey setup](#yubikey-setup)). ykvera runs on macOS. For daily use, the companion app `ykVera.app` is the easiest way in (see [The macOS app](#the-macos-app)).
 
 ## Scope
 
@@ -21,8 +21,12 @@ ykvera does not encrypt existing files in place: create a volume and copy the da
 salt (first 64 bytes of the volume, unencrypted)
    │  YubiKey HMAC-SHA1, slot 1
    ▼
-20-byte response ──hex──► 40 characters (+ optional passphrase) = VeraCrypt password
-   │  PBKDF2-SHA512 (500k iterations, or by PIM)
+20-byte response
+   │  no passphrase:   hex(response), 40 characters
+   │  with passphrase: hex(PBKDF2-SHA512(passphrase, "ykvera-v2" || response, 500k)), 64 characters
+   ▼
+VeraCrypt password
+   │  PBKDF2-SHA512 (500k iterations, or by PIM), as in stock VeraCrypt
    ▼
 header key ──► decrypt header ──► master key ──► AES-XTS sectors
                                                    │
@@ -41,8 +45,8 @@ FUSE-T (bundled, static): private dir/volume.img ◄─┘  (decrypted, raw)
 To run ykvera, the CLI or the app:
 
 - macOS.
-- **FUSE-T** is bundled with ykvera: it is linked statically and its mount program is installed under `~/.fuse-t` on first use, so there is nothing to install separately and no macFUSE kernel extension. `show-password` (CLI only), `change-password`, `list`, `bench` and `create -no-format` work without mounting. FUSE-T's default NFS backend may ask for access to network volumes, `YKVERA_FUSE_OPTS="-o backend=smb"` selects the SMB backend instead.
-- A YubiKey with the OTP application enabled and an HMAC-SHA1 secret in slot 1 or 2.
+- **FUSE-T** is bundled with ykvera: it is linked statically and its mount program is installed under `~/.fuse-t` on first use, so there is nothing to install separately and no macFUSE kernel extension. `change-password`, `list`, `bench` and `create -no-format` work without mounting. FUSE-T's default NFS backend may ask for access to network volumes, `YKVERA_FUSE_OPTS="-o backend=smb"` selects the SMB backend instead.
+- A YubiKey with the OTP application enabled and an HMAC-SHA1 secret in slot 1 or 2. Program a second key with the same secret: it is the backup ([YubiKey setup](#yubikey-setup)).
 
 To build from source you also need:
 
@@ -56,7 +60,7 @@ hidapi is bundled through `github.com/sstallion/go-hid`, so there is nothing to 
 
 macOS grants these per user account and separately to each app:
 
-- **Input Monitoring**: needed to talk to the YubiKey over HID. Grant it to `ykVera.app`. The CLI-only `show-password` recovery command needs it on the terminal instead, grant it to the terminal only while you use that command. Programs started from that terminal inherit it, including the ability to read the keyboard.
+- **Input Monitoring**: needed to talk to the YubiKey over HID. Grant it to `ykVera.app`. The CLI-only command that prints the password for stock VeraCrypt needs it on the terminal instead: grant it to the terminal only while you use that command. Programs started from that terminal inherit it, including the ability to read the keyboard.
 - **Files and Folders → Network Volumes**: needed by FUSE-T's NFS backend. Without it, `hdiutil` fails with "operation not permitted".
 - **Local Network**: only with the SMB backend.
 
@@ -87,6 +91,8 @@ open dist/ykVera.app
 ```
 
 The DMG contains `ykVera.app` and an `Applications` link: open it, then drag the app to Applications. Build and sign the app first, the DMG copies that exact bundle.
+
+Drag a `.hc`, `.tc` or `.vc` volume onto the open window, or choose ykVera in Finder's **Open With**, to open the Mount sheet with the path already filled.
 
 Without a maintainer keychain, the build signs the app ad-hoc. That needs no keychain and no password, but:
 
@@ -151,7 +157,7 @@ Never commit or share the keychain, a `.p12` backup of the identity, or the keyc
 
 ## YubiKey setup
 
-A volume's password depends on the secret in the key's slot. If the only key is lost, the volumes are lost too, unless you saved their recovery passwords offline. The safer setup puts the **same secret** on two keys.
+A volume's password depends on the secret in the key's slot. **Program two YubiKeys with the same secret**: either one opens every volume, and a lost or broken key costs nothing. If the only key is lost, the volumes are lost too, unless you saved a password for stock VeraCrypt offline.
 
 Generate the secret once, then program one key at a time. Two mistakes to avoid:
 
@@ -187,7 +193,7 @@ That is the part that is easy to get wrong: the command is identical, what chang
 A 64-byte challenge (the same size as a volume salt) must give identical responses on both keys. With YubiKey 1 inserted:
 
 ```sh
-CHALLENGE=$(python3 -c 'print("00" * 64)')   # 64 zero bytes
+CHALLENGE=$(printf '00%.0s' $(seq 64))   # 64 zero bytes
 ykman otp calculate 1 "$CHALLENGE"
 ```
 
@@ -209,20 +215,17 @@ To change the touch setting later, reprogram the slot with the same secret. A di
 ```sh
 ykvera create -size 20G -fs exfat -label Vault ~/vault.hc   # touch the key when asked
 ykvera mount ~/vault.hc                                     # → /Volumes/Vault
-ykvera show-password ~/vault.hc                             # CLI only, type REVEAL, then touch
 ykvera change-password ~/vault.hc                           # new passphrase or PIM, new salt
 ykvera list
 ykvera unmount ~/vault.hc                                   # or /Volumes/Vault, or /dev/diskN
 ```
 
-`show-password` is deliberately not in the app. It refuses to run without an interactive terminal, will not write the password to a pipe or file, and asks you to type `REVEAL` before it touches the YubiKey. The recovery password is printed to the terminal, clear the scrollback when you are done.
+Aliases: `passwd` and `change` for `change-password`, `umount` and `dismount` for `unmount`, `ls` for `list`.
 
-Aliases: `passwd` and `change` for `change-password`, `password` and `display-password` for `show-password`, `umount` and `dismount` for `unmount`, `ls` for `list`.
-
-Flags shared by `create`, `mount`, `change-password` and `show-password`:
+Flags shared by `create`, `mount` and `change-password`:
 
 - `-slot 1|2`: YubiKey slot (default 1).
-- `-passphrase[=VALUE]`: add a second factor. With no value you are prompted, and `create` asks twice. **Recommended**: the YubiKey is something you have, the passphrase is something you know, if the key is stolen, the passphrase is what still protects the volume. The passphrase can be at most 88 bytes (the HMAC part is 40 characters and VeraCrypt caps the password at 128 bytes). A value on the command line works for scripts, but it is then visible in `ps` and in the shell history, so prefer the prompt.
+- `-passphrase[=VALUE]`: add a second factor. With no value you are prompted, and `create` asks twice. **Recommended**: the YubiKey is something you have, the passphrase is something you know, if the key is stolen, the passphrase is what still protects the volume. The passphrase is never part of the VeraCrypt password: it is mixed with the YubiKey response by PBKDF2-SHA512 (see [Password format](#password-format)). A value on the command line works for scripts, but it is then visible in `ps` and in the shell history, so prefer the prompt.
 - `-pim N`: VeraCrypt PIM (default 0).
 
 `create`:
@@ -258,9 +261,23 @@ Do not change the password with stock VeraCrypt: it picks its own salt, and the 
 
 To move a volume to another YubiKey with a different secret:
 
-1. With the old key connected, run `ykvera show-password vol.hc` in Terminal (add `-passphrase` if the volume has one), type `REVEAL`, touch the key, and copy the printed password into a password manager.
+1. With the old key connected, print the current volume password as described in [Opening a volume with stock VeraCrypt](#opening-a-volume-with-stock-veracrypt) (add `-passphrase` if the volume has one, and `-pim N` if you changed the PIM), and copy it into a password manager.
 2. Program the new key.
-3. With the new key connected, run `read -s OLD_PASSWORD` and paste the recovery password (it is not echoed), then `printf '%s\n' "$OLD_PASSWORD" | ykvera change-password -old-password-stdin vol.hc`, and finally `unset OLD_PASSWORD`.
+3. With the new key connected, run `read -s OLD_PASSWORD` and paste the printed password (it is not echoed), then `printf '%s\n' "$OLD_PASSWORD" | ykvera change-password -old-password-stdin vol.hc`, and finally `unset OLD_PASSWORD`.
+
+## Password format
+
+Without a passphrase, the VeraCrypt password is the lowercase hex of the 20-byte YubiKey response (40 characters). With a passphrase it is
+
+```
+hex(PBKDF2-HMAC-SHA512(password = passphrase, salt = "ykvera-v2" || response, 500000 iterations, 32 bytes))
+```
+
+(64 characters). This is password format v2. The printed password does not contain the passphrase, which matters if the passphrase is also used elsewhere. Recovering the passphrase from that password needs the YubiKey response and one slow PBKDF2 per guess.
+
+ykvera 1.0.0 and 1.0.1 used format v1: the hex response followed by the passphrase in clear. A volume with a passphrase in format v1 is updated to v2 automatically, by the app or the CLI, the first time it is mounted read-write, and before the password is printed for stock VeraCrypt. The update rewrites only the two headers and keeps the salt, so it needs no extra touch and leaves the data alone. The log says `Updated <file> from password format v1 to v2.` A read-only mount does not change the volume. Volumes without a passphrase are the same in both formats.
+
+ykvera 1.0.0 and 1.0.1 cannot open an updated volume: update ykvera on every Mac you use.
 
 ## Adopting an existing volume
 
@@ -272,11 +289,11 @@ printf '%s\n' "$CURRENT_PASSWORD" | ykvera change-password -old-password-stdin ~
 
 From then on, `ykvera mount ~/old.hc` unlocks it with the YubiKey. If the volume uses an unsupported cipher or KDF, adoption fails and the volume is left unchanged.
 
-## Recovery
+## Opening a volume with stock VeraCrypt
 
-`ykvera show-password vol.hc` prints the 40-character password. Add `-passphrase` if the volume has a passphrase, the command prompts for it. Type the password into stock VeraCrypt, with the PIM if you set one, to open the volume without ykvera. You still need the YubiKey to compute the password, unless you saved the password or the HMAC secret offline.
+The backup is a second YubiKey with the same secret (see [YubiKey setup](#yubikey-setup)): either key opens every volume. A saved password for stock VeraCrypt covers the case where neither key can be used.
 
-The command is deliberately CLI-only and asks for an explicit `REVEAL` confirmation before it touches the YubiKey. The app has no button for it: a stray click should not be able to turn the YubiKey into an optional extra. The password is printed to the terminal and may stay in the scrollback, so clear it when you are done and do not redirect the output to a file.
+`ykvera show-password vol.hc` prints the password to type into stock VeraCrypt: 40 characters, or 64 if the volume has a passphrase (add `-passphrase`; add `-pim N` only if you changed the PIM, the default 0 can be omitted; `-slot` selects the YubiKey slot). Save the PIM with the password, stock VeraCrypt asks for both. The command is CLI-only, asks for an explicit `REVEAL` confirmation, and needs the YubiKey. The password stays in the terminal scrollback, so clear it when you are done and do not redirect the output to a file.
 
 ## Benchmark
 
@@ -285,8 +302,8 @@ The command is deliberately CLI-only and asks for an explicit `REVEAL` confirmat
 ## Security notes
 
 - Use a passphrase on important volumes. It is optional, but the YubiKey is only a possession factor: if the key is stolen and the volume has no passphrase, whoever has the key and the volume can decrypt it. With a passphrase, they also need something you know. Use a strong one, the KDF slows guessing but does not rescue a short passphrase.
-- The YubiKey secret protects a volume like a password: anyone with the secret and the volume file can open it. Keep a backup key, and keep the secret offline.
-- The password printed by `show-password` is equivalent to the YubiKey for opening the volume. Treat it like the key itself, and keep it offline.
+- The secret stored in the YubiKey is what unlocks the volume: the key is only where the secret is kept. With the secret and the volume file, a volume without a passphrase can be opened; with a passphrase, both the secret and the passphrase are needed. Program a second YubiKey with the same secret, and keep any written copy of the secret offline.
+- A password printed for stock VeraCrypt opens the volume by itself, without the YubiKey: anyone who has it can open the volume. Keep it offline, like the key.
 - Use `--touch` (see [YubiKey setup](#yubikey-setup)).
 - A mounted volume stays mounted until you unmount it. There is no automatic unmount on sleep or screen lock yet.
 - XTS does not authenticate data. Someone with write access to the volume file can move or copy sectors without being detected. VeraCrypt has the same property.
@@ -298,11 +315,14 @@ The command is deliberately CLI-only and asks for an explicit `REVEAL` confirmat
 
 - real VeraCrypt volumes from cryptsetup's test suite, and a TrueCrypt Twofish volume (`internal/vc/testdata`),
 - wrong password and wrong PIM,
-- create, reopen, unaligned writes, and fallback to the backup header,
+- create, reopen, unaligned writes, fallback to the backup header, and refusal to overwrite an existing file,
 - rekey: changing the password and PIM, rotating the salt, repairing a damaged primary header, adopting a volume,
+- password formats: the v2 derivation against an independent reference value, the automatic update from v1 (also after an interrupted update), the printed password never containing the passphrase,
 - the YubiKey protocol against a simulated key, including the touch wait,
 - `hdiutil` plist parsing,
 - CommonCrypto XTS output against the portable implementation (`go test ./internal/ccxts`).
+
+`bash scripts/test-passphrase.sh` compiles the real `AppModel` with a fake clock and checks that the in-memory passphrase expires after 180 seconds and that editing it restarts the timer. `python3 scripts/build-app.py` runs this integration test (and the helper line-reader test) before signing the app.
 
 ## Layout
 

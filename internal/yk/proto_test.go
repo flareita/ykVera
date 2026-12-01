@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha1"
 	"encoding/binary"
+	"strings"
 	"testing"
 	"time"
 )
@@ -122,7 +123,27 @@ func (silentKey) getFeature() ([reportSize]byte, error) { return [reportSize]byt
 func (silentKey) setFeature([reportSize]byte) error     { return nil }
 
 func TestPassword(t *testing.T) {
-	got := string(Password([]byte{0xde, 0xad, 0xbe, 0xef}, []byte("pin")))
+	resp := []byte{0xde, 0xad, 0xbe, 0xef}
+	// Reference value for these inputs, from an independent PBKDF2-HMAC-SHA512
+	// implementation.
+	const want = "a49f2aa1f17e21c588ff3f724b7ab369ee4ff40a10a63960ea8fcef7e833a86d"
+	got := string(Password(resp, []byte("pin")))
+	if got != want {
+		t.Fatalf("Password = %s, want %s", got, want)
+	}
+	if strings.Contains(got, "pin") {
+		t.Fatal("password contains the passphrase")
+	}
+}
+
+func TestPasswordWithoutPassphrase(t *testing.T) {
+	if got := string(Password([]byte{0xde, 0xad, 0xbe, 0xef}, nil)); got != "deadbeef" {
+		t.Fatal(got)
+	}
+}
+
+func TestLegacyPassword(t *testing.T) {
+	got := string(LegacyPassword([]byte{0xde, 0xad, 0xbe, 0xef}, []byte("pin")))
 	if got != "deadbeefpin" {
 		t.Fatal(got)
 	}

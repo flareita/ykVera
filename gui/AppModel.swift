@@ -2,6 +2,10 @@ import Foundation
 import AppKit
 import SwiftUI
 
+extension Notification.Name {
+    static let ykVeraOpenVolume = Notification.Name("ykVeraOpenVolume")
+}
+
 enum ChangeMode: String, CaseIterable, Identifiable {
     case keep
     case setNew
@@ -46,7 +50,9 @@ final class AppModel: ObservableObject {
     @Published var volumePath = ""
     @Published var slot = 1
     @Published var pim = "0"
-    @Published var passphrase = ""
+    @Published var passphrase = "" {
+        didSet { notePassphrase(passphrase) }
+    }
     @Published var readonly = false
 
     // Status
@@ -75,6 +81,7 @@ final class AppModel: ObservableObject {
     @Published var createQuick = false
     @Published var createNoFormat = false
     @Published var createPassphrase = ""
+    @Published var createPassphraseConfirm = ""
 
     // Change-password sheet
     @Published var showChange = false
@@ -87,9 +94,18 @@ final class AppModel: ObservableObject {
     private var runner: HelperRunner?
     private var refreshTask: Task<Void, Never>?
     private var activeObserver: NSObjectProtocol?
+    private var openObserver: NSObjectProtocol?
     private var presenceCheckInFlight = false
+    private var passphraseLastUsed = Date.distantPast
+    private let passphraseLifetime: TimeInterval
+    private let now: () -> Date
     private let logURL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Logs/ykVera.log")
+
+    init(passphraseLifetime: TimeInterval = 180, now: @escaping () -> Date = Date.init) {
+        self.passphraseLifetime = passphraseLifetime
+        self.now = now
+    }
 
     var selectedVolumeIsMounted: Bool {
         let path = normalized(volumePath)
@@ -99,6 +115,10 @@ final class AppModel: ObservableObject {
 
     var createPathExists: Bool {
         !createPath.isEmpty && FileManager.default.fileExists(atPath: createPath)
+    }
+
+    var createPassphrasesMatch: Bool {
+        createPassphrase == createPassphraseConfirm
     }
 
     private func normalized(_ path: String) -> String {
@@ -116,12 +136,17 @@ final class AppModel: ObservableObject {
         recheckPermissions()
         startAutoRefresh()
         refresh()
+        installOpenObserver()
+        consumePendingOpen()
     }
 
     deinit {
         refreshTask?.cancel()
         if let activeObserver {
             NotificationCenter.default.removeObserver(activeObserver)
+        }
+        if let openObserver {
+            NotificationCenter.default.removeObserver(openObserver)
         }
     }
 
@@ -148,8 +173,52 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func openVolume(_ url: URL) {
+        guard !url.hasDirectoryPath else { return }
+        volumePath = url.path
+        errorMessage = nil
+        showMount = true
+        NSApplication.shared.activate(ignoringOtherApps: true)
+    }
+
+    private func installOpenObserver() {
+        guard openObserver == nil else { return }
+        openObserver = NotificationCenter.default.addObserver(
+            forName: .ykVeraOpenVolume,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let url = note.object as? URL else { return }
+            Task { @MainActor in
+                AppDelegate.pendingOpenURL = nil
+                self?.openVolume(url)
+            }
+        }
+    }
+
+    private func consumePendingOpen() {
+        guard let url = AppDelegate.pendingOpenURL else { return }
+        AppDelegate.pendingOpenURL = nil
+        openVolume(url)
+    }
+
+    private func notePassphrase(_ value: String) {
+        passphraseLastUsed = value.isEmpty ? .distantPast : now()
+    }
+
+    /// Internal so the integration test can drive the same timeout check that
+    /// the dashboard poll uses.
+    func forgetExpiredPassphraseIfNeeded() {
+        guard !passphrase.isEmpty else { return }
+        guard now().timeIntervalSince(passphraseLastUsed) >= passphraseLifetime else { return }
+        passphrase = ""
+        passphraseLastUsed = .distantPast
+        status = "Passphrase forgotten after 3 minutes."
+    }
+
     func refreshQuietly() {
         guard !busy else { return }
+        forgetExpiredPassphraseIfNeeded()
         updateYubiKeyPresence()
         run(GuiRequest(action: "list", slot: slot, pim: 0), quiet: true) { [weak self] event in
             self?.volumes = event.volumes ?? []
@@ -285,6 +354,9 @@ final class AppModel: ObservableObject {
     func openMount() {
         guard requireInputMonitoring() else { return }
         errorMessage = nil
+        if !passphrase.isEmpty {
+            passphraseLastUsed = now()
+        }
         showMount = true
     }
 
@@ -302,6 +374,7 @@ final class AppModel: ObservableObject {
             createPath = candidate.path
         }
         createPassphrase = passphrase
+        createPassphraseConfirm = passphrase
         showCreate = true
     }
 
@@ -327,6 +400,9 @@ final class AppModel: ObservableObject {
             return
         }
         guard let pimValue = parsePIM() else { return }
+        if !passphrase.isEmpty {
+            passphraseLastUsed = now()
+        }
         let request = GuiRequest(
             action: "mount",
             file: volumePath,
@@ -335,11 +411,12 @@ final class AppModel: ObservableObject {
             passphrase: optional(passphrase),
             readonly: readonly ? true : nil
         )
-        run(request) { [weak self] _ in
+        run(request) { [weak self] event in
             guard let self else { return }
             self.showMount = false
             self.needsNetworkVolumes = false
             self.status = "Mounted."
+            self.noteFormatUpdate(event)
             self.refresh()
         }
     }
@@ -363,6 +440,10 @@ final class AppModel: ObservableObject {
         }
         guard let size = createSizeBytes() else { return }
         guard let pimValue = parsePIM() else { return }
+        guard createPassphrasesMatch else {
+            fail("The passphrases do not match.")
+            return
+        }
         let request = GuiRequest(
             action: "create",
             file: createPath,
@@ -448,8 +529,9 @@ final class AppModel: ObservableObject {
             removePassphrase: remove ? true : nil,
             newPIM: newPIM
         )
-        run(request) { [weak self] _ in
+        run(request) { [weak self] event in
             guard let self else { return }
+            self.noteFormatUpdate(event)
             switch self.changeMode {
             case .keep:
                 break
@@ -538,6 +620,13 @@ final class AppModel: ObservableObject {
                 }
             }
         )
+    }
+
+    /// The helper updates volumes of ykVera 1.0.x from password format v1 to
+    /// v2 on its own and says so in the log pane; keep it in the log file too.
+    private func noteFormatUpdate(_ event: HelperEvent) {
+        guard event.updated == true else { return }
+        logToFile("updated \(event.state?.volume ?? volumePath) from password format v1 to v2")
     }
 
     private func handle(_ event: HelperEvent) {

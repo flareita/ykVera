@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -124,7 +125,41 @@ func TestGUIChangePasswordKeepsCurrent(t *testing.T) {
 	if lines[2]["ok"] != true {
 		t.Fatalf("response = %v, want ok", lines[2])
 	}
+	if _, ok := lines[2]["updated"]; ok {
+		t.Fatalf("response = %v, a v2 volume must not be reported as updated", lines[2])
+	}
 	openConstVolume(t, path, "old", 1)
+}
+
+// The app's Change password sheet also updates a v1 volume, with one HID round
+// trip per salt, and says so in the response.
+func TestGUIChangePasswordUpdatesV1Volume(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vault.hc")
+	legacy := func([]byte) ([]byte, error) {
+		return yk.LegacyPassword(constHIDResponse(), []byte("old")), nil
+	}
+	opt := vc.CreateOptions{Size: 2*vc.HeaderGroupSize + vc.MinDataSize, PIM: 1, Quick: true}
+	if err := vc.Create(path, opt, legacy); err != nil {
+		t.Fatal(err)
+	}
+	response := base64.StdEncoding.EncodeToString(constHIDResponse())
+
+	req := guiRequest{Action: "change-password", File: path, Slot: 1, PIM: 1, Passphrase: "old"}
+	var out bytes.Buffer
+	if err := runGUI(strings.NewReader(guiInput(t, req, []string{response, response})), &out); err != nil {
+		t.Fatal(err)
+	}
+	lines := guiLines(t, out.String())
+	if len(lines) != 3 {
+		t.Fatalf("got %d lines, want 2 hid + response: %v", len(lines), lines)
+	}
+	if lines[2]["ok"] != true || lines[2]["updated"] != true {
+		t.Fatalf("response = %v, want ok and updated", lines[2])
+	}
+	openConstVolume(t, path, "old", 1)
+	if _, err := vc.Open(path, 1, true, legacy); !errors.Is(err, vc.ErrBadHeader) {
+		t.Fatalf("the v1 password still opens the volume (err=%v)", err)
+	}
 }
 
 func TestGUIChangePasswordSetsNew(t *testing.T) {

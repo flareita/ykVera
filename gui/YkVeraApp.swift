@@ -1,8 +1,9 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 
 enum BuildInfo {
-    static let version = "1.0.0"
+    static let version = "1.0.2"
 }
 
 enum Brand {
@@ -12,6 +13,8 @@ enum Brand {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    static var pendingOpenURL: URL?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         DispatchQueue.main.async {
             MenuLayout.apply()
@@ -19,6 +22,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
             MenuLayout.apply()
         }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let url = urls.first else { return }
+        AppDelegate.pendingOpenURL = url
+        NotificationCenter.default.post(name: .ykVeraOpenVolume, object: url)
+        NSApplication.shared.activate(ignoringOtherApps: true)
     }
 }
 
@@ -110,6 +120,7 @@ struct ContentView: View {
     @ObservedObject var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var showLog = true
+    @State private var isDropTarget = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -135,6 +146,14 @@ struct ContentView: View {
                 model.refreshQuietly()
             }
         }
+        .onDrop(of: [UTType.fileURL], isTargeted: $isDropTarget) { providers in
+            handleDrop(providers)
+        }
+        .overlay {
+            if isDropTarget {
+                dropOverlay
+            }
+        }
         .sheet(isPresented: $model.showMount) {
             MountView(model: model)
         }
@@ -147,6 +166,43 @@ struct ContentView: View {
         .sheet(isPresented: $model.showPermissions) {
             PermissionsView(model: model)
         }
+    }
+
+    private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
+        guard let provider = providers.first(where: {
+            $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+        }) else { return false }
+
+        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+            let url: URL?
+            if let value = item as? URL {
+                url = value
+            } else if let value = item as? NSURL {
+                url = value as URL
+            } else if let data = item as? Data {
+                url = URL(dataRepresentation: data, relativeTo: nil)
+            } else {
+                url = nil
+            }
+            guard let url else { return }
+            DispatchQueue.main.async {
+                model.openVolume(url)
+            }
+        }
+        return true
+    }
+
+    private var dropOverlay: some View {
+        RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 3, dash: [8, 6]))
+            .background(Color.accentColor.opacity(0.06))
+            .overlay {
+                Text("Drop a volume to mount")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .allowsHitTesting(false)
+            .padding(8)
     }
 
     // MARK: Header
@@ -508,6 +564,36 @@ extension View {
     }
 }
 
+struct PasswordField: View {
+    @Binding var text: String
+    @State private var revealed = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Group {
+                if revealed {
+                    TextField("", text: $text)
+                } else {
+                    SecureField("", text: $text)
+                }
+            }
+            .textFieldStyle(.plain)
+
+            Button {
+                revealed.toggle()
+            } label: {
+                Image(systemName: revealed ? "eye.slash" : "eye")
+                    .foregroundStyle(.secondary)
+                    .frame(width: 18)
+            }
+            .buttonStyle(.borderless)
+            .help(revealed ? "Hide passphrase" : "Show passphrase")
+        }
+        .inputFieldBackground()
+        .frame(maxWidth: .infinity)
+    }
+}
+
 // MARK: - Sheets
 
 struct SheetHeader: View {
@@ -681,7 +767,17 @@ struct CreateVolumeView: View {
                     Toggle("Quick format (skip encrypted-zero fill)", isOn: $model.createQuick)
                     Toggle("Container only (no filesystem)", isOn: $model.createNoFormat)
                     LabeledContent("Passphrase (optional)") {
-                        SecureField("", text: $model.createPassphrase).inputFieldBackground()
+                        PasswordField(text: $model.createPassphrase)
+                    }
+                    LabeledContent("Repeat passphrase") {
+                        PasswordField(text: $model.createPassphraseConfirm)
+                    }
+                    if !model.createPassphrase.isEmpty || !model.createPassphraseConfirm.isEmpty {
+                        if !model.createPassphrasesMatch {
+                            Text("Passphrases do not match.")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.red)
+                        }
                     }
                 }
                 if model.needsNetworkVolumes {
@@ -696,7 +792,7 @@ struct CreateVolumeView: View {
                 .font(.system(size: 14))
                 .foregroundStyle(.secondary)
 
-            if model.createPathExists {
+            if model.createPathExists && !model.busy {
                 Label("That file already exists. Choose another name.", systemImage: "exclamationmark.triangle.fill")
                     .font(.system(size: 14))
                     .foregroundStyle(.orange)
@@ -712,7 +808,7 @@ struct CreateVolumeView: View {
                     .buttonStyle(.borderedProminent)
                     .tint(.orange)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(model.busy || model.createPath.isEmpty || model.createPathExists)
+                    .disabled(model.busy || model.createPath.isEmpty || model.createPathExists || !model.createPassphrasesMatch)
             }
         }
         .font(.system(size: 15))

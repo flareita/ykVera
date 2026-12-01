@@ -12,7 +12,7 @@ if [ ! -d "$APP" ]; then
     exit 1
 fi
 
-VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST" 2>/dev/null || echo "1.0.0")"
+VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST" 2>/dev/null || echo "1.0.2")"
 DMG="$ROOT/dist/ykVera-$VERSION.dmg"
 STAGE="$(mktemp -d "${TMPDIR:-/tmp}/ykvera-dmg.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
