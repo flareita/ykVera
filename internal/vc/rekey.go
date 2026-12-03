@@ -17,6 +17,7 @@ const MaxPIM = 2147468
 // Rekey re-encrypts the primary and backup volume headers with a fresh random
 // salt and a password produced by newPass, without touching the encrypted data.
 // It is used to change the passphrase/PIM or to adopt an existing volume.
+// A TrueCrypt volume is converted to VeraCrypt on the way.
 //
 // oldPass is called once per distinct header salt (normally once) and newPass
 // once with the new salt. The caller must ensure the volume is not mounted.
@@ -55,12 +56,12 @@ func rewriteHeaders(path string, oldPIM int, oldPass PasswordFunc, newPIM int, n
 		return errors.New("vc: file too small to be a VeraCrypt volume")
 	}
 
-	// Derive each distinct header key once: the primary and backup headers
-	// normally share the same salt, and the YubiKey may need a touch.
-	keys := map[string][]byte{}
+	// Ask for each distinct salt's password once: the primary and backup
+	// headers normally share the same salt, and the YubiKey may need a touch.
+	keys := map[string]*headerKeys{}
 	defer func() {
 		for _, k := range keys {
-			clear(k)
+			k.clear()
 		}
 	}()
 
@@ -75,17 +76,17 @@ func rewriteHeaders(path string, oldPIM int, oldPass PasswordFunc, newPIM int, n
 			return err
 		}
 		salt := Salt(raw)
-		key, ok := keys[string(salt)]
+		k, ok := keys[string(salt)]
 		if !ok {
 			pw, err := oldPass(salt)
 			if err != nil {
 				return err
 			}
-			key = HeaderKey(pw, salt, oldPIM)
+			k = newHeaderKeys(pw, salt, oldPIM)
 			clear(pw)
-			keys[string(salt)] = key
+			keys[string(salt)] = k
 		}
-		h, err := DecryptHeader(raw, key)
+		h, err := k.unlock(raw)
 		if err != nil {
 			if errors.Is(err, ErrBadHeader) {
 				continue
@@ -107,11 +108,13 @@ func rewriteHeaders(path string, oldPIM int, oldPass PasswordFunc, newPIM int, n
 			a.VolumeSize != b.VolumeSize ||
 			a.EncAreaStart != b.EncAreaStart ||
 			a.EncAreaSize != b.EncAreaSize ||
-			a.Cipher != b.Cipher {
+			a.Cipher != b.Cipher ||
+			a.TrueCrypt != b.TrueCrypt {
 			return errors.New("vc: primary and backup headers disagree")
 		}
 	}
 	defer clear(h.MasterKey[:])
+	h.ToVeraCrypt()
 
 	if newSalt {
 		if _, err := rand.Read(h.Salt[:]); err != nil {
