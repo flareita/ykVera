@@ -38,6 +38,9 @@ Mount flags:
   -slot N         YubiKey slot (default 1)
   -pim N          VeraCrypt PIM (default 0)
   -passphrase     ask for an additional passphrase
+  -no-yubikey     unlock with a typed VeraCrypt password instead of the
+                  YubiKey: stock VeraCrypt volumes, or recovery with the
+                  password from show-password. Not with -slot or -passphrase
   -ro             mount read-only
   -label NAME     volume label
   -backup         open with the backup header
@@ -64,7 +67,11 @@ Change-password flags:
   -new-passphrase        set a new passphrase (prompted twice)
   -no-new-passphrase     remove the passphrase
   -new-pim N             new PIM (default: keep)
-  -old-password-stdin    read the current password from stdin (adopt a volume)
+  -no-yubikey            the current password is a typed VeraCrypt password,
+                         prompted, not the YubiKey (adopt a volume)
+  -old-password-stdin    like -no-yubikey, but read it from stdin
+  -new-no-yubikey        set a typed VeraCrypt password (prompted twice)
+                         instead of the YubiKey: the volume no longer needs it
 `
 
 func main() {
@@ -113,6 +120,7 @@ func cmdMount(args []string) error {
 	slot := fs.Int("slot", 1, "YubiKey slot (1 or 2)")
 	pim := fs.Int("pim", 0, "VeraCrypt PIM")
 	passphrase := fs.Bool("passphrase", false, "ask for an additional passphrase")
+	noYubiKey := fs.Bool("no-yubikey", false, "unlock with a typed VeraCrypt password instead of the YubiKey (stock VeraCrypt volumes, recovery)")
 	readOnly := fs.Bool("ro", false, "mount read-only")
 	label := fs.String("label", "", "volume label")
 	backup := fs.Bool("backup", false, "open with the backup header")
@@ -131,6 +139,14 @@ func cmdMount(args []string) error {
 	if *pim < 0 {
 		return fmt.Errorf("PIM must not be negative")
 	}
+	if *noYubiKey {
+		if *passphrase {
+			return errors.New("-no-yubikey cannot be combined with -passphrase: type the whole VeraCrypt password instead")
+		}
+		if flagGiven(fs, "slot") {
+			return errors.New("-no-yubikey cannot be combined with -slot")
+		}
+	}
 
 	driveNo, err := parseDrive(*drive)
 	if err != nil {
@@ -141,8 +157,15 @@ func cmdMount(args []string) error {
 		return err
 	}
 
-	var phrase []byte
-	if *passphrase {
+	var phrase, plain []byte
+	switch {
+	case *noYubiKey:
+		plain, err = winmount.ReadPlainPassword("VeraCrypt password", false, readSecret)
+		if err != nil {
+			return err
+		}
+		defer clear(plain)
+	case *passphrase:
 		phrase, err = readSecret("Passphrase: ")
 		if err != nil {
 			return err
@@ -156,6 +179,26 @@ func cmdMount(args []string) error {
 	}
 	defer driver.Close()
 
+	opts := winmount.Options{
+		Path:            abs,
+		PIM:             *pim,
+		DriveNo:         driveNo,
+		ReadOnly:        *readOnly,
+		Label:           *label,
+		UseBackupHeader: *backup,
+		Driver:          driver,
+	}
+	if *noYubiKey {
+		// The YubiKey is never asked and the volume is never changed.
+		opts.Password = plain
+		result, err := winmount.Mount(opts)
+		if err != nil {
+			return winmount.NoYubiKeyHint(err)
+		}
+		fmt.Printf("Mounted %s at %s\n", abs, result.DriveLetter)
+		return nil
+	}
+
 	unlocker := winmount.NewPassphraseUnlocker(*slot, phrase, func() {
 		fmt.Fprintln(os.Stderr, "Touch your YubiKey.")
 	})
@@ -165,17 +208,9 @@ func cmdMount(args []string) error {
 		legacy = unlocker.V1
 	}
 
-	result, err := winmount.Mount(winmount.Options{
-		Path:               abs,
-		PasswordFunc:       unlocker.V2,
-		LegacyPasswordFunc: legacy,
-		PIM:                *pim,
-		DriveNo:            driveNo,
-		ReadOnly:           *readOnly,
-		Label:              *label,
-		UseBackupHeader:    *backup,
-		Driver:             driver,
-	})
+	opts.PasswordFunc = unlocker.V2
+	opts.LegacyPasswordFunc = legacy
+	result, err := winmount.Mount(opts)
 	if err != nil {
 		return err
 	}
@@ -326,6 +361,17 @@ func readSecret(prompt string) ([]byte, error) {
 	fmt.Fprint(os.Stderr, prompt)
 	defer fmt.Fprintln(os.Stderr)
 	return term.ReadPassword(int(os.Stdin.Fd()))
+}
+
+// flagGiven reports whether name was set on the command line.
+func flagGiven(fs *flag.FlagSet, name string) bool {
+	given := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			given = true
+		}
+	})
+	return given
 }
 
 func parseDrive(value string) (int, error) {

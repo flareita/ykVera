@@ -164,7 +164,9 @@ func cmdChangePassword(args []string) error {
 	newPassphrase := fs.Bool("new-passphrase", false, "set a new passphrase")
 	noNewPassphrase := fs.Bool("no-new-passphrase", false, "remove the passphrase")
 	newPIMFlag := fs.Int("new-pim", 0, "new PIM")
-	oldStdin := fs.Bool("old-password-stdin", false, "read the current password from stdin")
+	noYubiKey := fs.Bool("no-yubikey", false, "the current password is a typed VeraCrypt password, not the YubiKey (prompted; adopt an existing volume)")
+	oldStdin := fs.Bool("old-password-stdin", false, "like -no-yubikey, but read the current password from stdin")
+	newNoYubiKey := fs.Bool("new-no-yubikey", false, "set a typed VeraCrypt password instead of the YubiKey (prompted twice); the volume will no longer need the key")
 	fs.Parse(args)
 
 	pos := fs.Args()
@@ -183,6 +185,15 @@ func cmdChangePassword(args []string) error {
 	}
 	if *oldStdin && *passphrase {
 		return errors.New("-old-password-stdin cannot be combined with -passphrase")
+	}
+	if *oldStdin && *noYubiKey {
+		return errors.New("-old-password-stdin and -no-yubikey are mutually exclusive")
+	}
+	if *noYubiKey && *passphrase {
+		return errors.New("-no-yubikey cannot be combined with -passphrase: type the whole VeraCrypt password instead")
+	}
+	if *newNoYubiKey && (*newPassphrase || *noNewPassphrase) {
+		return errors.New("-new-no-yubikey cannot be combined with -new-passphrase or -no-new-passphrase")
 	}
 
 	newPIM := *pim
@@ -205,11 +216,18 @@ func cmdChangePassword(args []string) error {
 		return fmt.Errorf("%s is mounted, unmount it first", abs)
 	}
 
+	// The current password is read before the new one.
 	var oldPhrase []byte
 	var oldFn vc.PasswordFunc
 	var oldUnlocker *winmount.PassphraseUnlocker
-	if *oldStdin {
-		password, err := readPasswordLine()
+	oldPlain := *oldStdin || *noYubiKey
+	if oldPlain {
+		var password []byte
+		if *oldStdin {
+			password, err = readPasswordLine()
+		} else {
+			password, err = winmount.ReadPlainPassword("Current VeraCrypt password", false, readSecret)
+		}
 		if err != nil {
 			return err
 		}
@@ -231,7 +249,18 @@ func cmdChangePassword(args []string) error {
 	defer clear(oldPhrase)
 
 	var newPhrase []byte
+	var newFn vc.PasswordFunc
 	switch {
+	case *newNoYubiKey:
+		pw, err := winmount.ReadPlainPassword("New VeraCrypt password", true, readSecret)
+		if err != nil {
+			return err
+		}
+		if len(pw) < winmount.WeakPasswordSize {
+			fmt.Fprintf(os.Stderr, "warning: the new password is shorter than %d characters; VeraCrypt considers such passwords weak\n", winmount.WeakPasswordSize)
+		}
+		defer clear(pw)
+		newFn = constantPassword(pw)
 	case *newPassphrase:
 		newPhrase, err = readSecret("New passphrase: ")
 		if err != nil {
@@ -250,21 +279,27 @@ func cmdChangePassword(args []string) error {
 		clear(confirm)
 	case *noNewPassphrase:
 		newPhrase = nil
-	case *oldStdin:
+	case oldPlain:
 		newPhrase = nil // adoption: switch to the YubiKey-only password
 	default:
 		newPhrase = append([]byte(nil), oldPhrase...)
 	}
 	defer clear(newPhrase)
 
-	newUnlocker := winmount.NewPassphraseUnlocker(*slot, newPhrase, func() {
-		fmt.Fprintln(os.Stderr, "Touch your YubiKey.")
-	})
-	defer newUnlocker.Close()
-	newFn := vc.PasswordFunc(newUnlocker.V2)
+	if newFn == nil {
+		newUnlocker := winmount.NewPassphraseUnlocker(*slot, newPhrase, func() {
+			fmt.Fprintln(os.Stderr, "Touch your YubiKey.")
+		})
+		defer newUnlocker.Close()
+		newFn = vc.PasswordFunc(newUnlocker.V2)
+	}
 
 	rekey := func(fn vc.PasswordFunc) error {
-		return vc.Rekey(abs, *pim, fn, newPIM, newFn)
+		err := vc.Rekey(abs, *pim, fn, newPIM, newFn)
+		if oldPlain {
+			err = winmount.NoYubiKeyHint(err)
+		}
+		return err
 	}
 	err = rekey(oldFn)
 	updated := false
@@ -281,6 +316,12 @@ func cmdChangePassword(args []string) error {
 		fmt.Fprintf(os.Stderr, "Updated %s from password format v1 to v2.\n", abs)
 	}
 	fmt.Fprintln(os.Stderr, "Password changed: new salt generated, data untouched.")
+	switch {
+	case *newNoYubiKey && !oldPlain:
+		fmt.Fprintln(os.Stderr, "The volume no longer needs the YubiKey: the VeraCrypt password alone opens it.")
+	case !*newNoYubiKey && oldPlain:
+		fmt.Fprintln(os.Stderr, "The volume now needs the YubiKey; the old password no longer opens it.")
+	}
 	return nil
 }
 
