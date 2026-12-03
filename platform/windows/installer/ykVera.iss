@@ -17,9 +17,9 @@
 #endif
 
 #define AppName "ykVera"
-#define AppVersion "1.0.0-beta"
+#define AppVersion "1.1.0"
 ; Numeric form for the file version resource.
-#define AppVersionNumeric "1.0.0.0"
+#define AppVersionNumeric "1.1.0.0"
 #define AppPublisher "Flare"
 #define AppURL "https://www.flare.it"
 

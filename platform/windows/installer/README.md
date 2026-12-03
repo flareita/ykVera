@@ -37,7 +37,7 @@ python3 scripts/build-installer.py --arch x64     # WSL
 ```
 
 The script builds the payload, compiles the installer and writes
-`dist/ykVera-1.0.0-beta-<arch>-setup.exe`. Inno Setup cannot read the WSL
+`dist/ykVera-1.1.0-<arch>-setup.exe`. Inno Setup cannot read the WSL
 filesystem. When the repo is there, the script copies the inputs to
 `%TEMP%\ykvera-installer-build`, compiles there and copies the installer back.
 

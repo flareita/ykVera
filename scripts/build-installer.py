@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
 ISS = ROOT / "platform/windows/installer/ykVera.iss"
 ARCHES = {"x64": "amd64", "arm64": "arm64"}
-VERSION = "1.0.0-beta"
+VERSION = "1.1.0"
 
 ISCC_CANDIDATES = (
     Path(r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe"),
