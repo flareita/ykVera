@@ -17,10 +17,14 @@ card, action buttons, mounted-volumes list, log and footer. The actions call
 `internal/windriver`, `internal/winmount` and `internal/yk` directly.
 
 - **Mount**: derives the password from the YubiKey and mounts through the
-  driver. Updates a v1 volume with a passphrase to v2 on read-write mount
+  driver. Updates a v1 volume with a passphrase to v2 on read-write mount.
+  "Use VeraCrypt password (no YubiKey)" mounts with a typed password instead
+  and never changes the volume; it is off every time the dialog opens
 - **Create**: writes the container, mounts it and formats it with `format.com`.
   Asks for the passphrase twice
-- **Change password**: rekeys the volume with `internal/vc`
+- **Change password**: rekeys the volume with `internal/vc`. The current and
+  the new access are each YubiKey or VeraCrypt password: password → YubiKey
+  adopts a volume, YubiKey → password releases it after a confirmation
 - **Permissions**: service status, driver install/start, YubiKey test, restart
   as administrator
 - **Mounted volumes**: drive, file and size

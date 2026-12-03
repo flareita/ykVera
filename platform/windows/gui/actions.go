@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/rodrigocfd/windigo/co"
 	"github.com/rodrigocfd/windigo/ui"
 	"golang.org/x/sys/windows"
 
@@ -27,7 +28,7 @@ func (a *app) mountAction(
 	path string,
 	slot int,
 	pimText, phraseText string,
-	readOnly bool,
+	readOnly, noYubiKey bool,
 ) {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -45,7 +46,14 @@ func (a *app) mountAction(
 		status.SetText(err.Error())
 		return
 	}
+	// Without the YubiKey, phraseText is the whole VeraCrypt password.
 	phrase := []byte(phraseText)
+	if noYubiKey {
+		if err := winmount.CheckPlainPassword(phrase); err != nil {
+			status.SetText(err.Error())
+			return
+		}
+	}
 	var mountedAt string
 
 	a.startOperation(modal, status, cancel, primary, func(setStatus func(string)) error {
@@ -56,6 +64,25 @@ func (a *app) mountAction(
 			return err
 		}
 		defer driver.Close()
+
+		if noYubiKey {
+			// The YubiKey is never asked and the volume is never changed.
+			result, err := winmount.Mount(winmount.Options{
+				Path:     path,
+				Password: phrase,
+				PIM:      pim,
+				DriveNo:  -1, // first free letter; 0 would be A:
+				ReadOnly: readOnly,
+				Driver:   driver,
+			})
+			if err != nil {
+				return winmount.NoYubiKeyHint(err)
+			}
+			a.logf("opened %s with a VeraCrypt password, without the YubiKey", path)
+			mountedAt = result.DriveLetter
+			setStatus("Mounted at " + result.DriveLetter)
+			return nil
+		}
 
 		unlocker := winmount.NewPassphraseUnlocker(slot, phrase, func() {
 			setStatus("Touch your YubiKey.")
@@ -219,8 +246,9 @@ func (a *app) changeAction(
 	cancel, primary *ui.Button,
 	path string,
 	slot int,
-	pimText, currentText string,
-	mode int,
+	pimText string,
+	oldPlain bool, currentText string,
+	newPlain bool, mode int,
 	newText, confirmText, newPIMText string,
 ) {
 	path = strings.TrimSpace(path)
@@ -249,12 +277,37 @@ func (a *app) changeAction(
 		}
 	}
 
-	oldPhrase := []byte(currentText)
-	var newPhrase []byte
-	switch mode {
-	case 0:
-		newPhrase = append([]byte(nil), oldPhrase...)
-	case 1:
+	// With oldPlain, currentText is the whole VeraCrypt password; otherwise
+	// it is the YubiKey passphrase, possibly empty.
+	oldSecret := []byte(currentText)
+	if oldPlain {
+		if err := winmount.CheckPlainPassword(oldSecret); err != nil {
+			status.SetText("Current password: " + err.Error())
+			return
+		}
+	}
+
+	// newSecret is the new VeraCrypt password with newPlain, else the new
+	// YubiKey passphrase.
+	var newSecret []byte
+	switch {
+	case newPlain:
+		if newText != confirmText {
+			status.SetText("The new passwords do not match.")
+			return
+		}
+		newSecret = []byte(newText)
+		if err := winmount.CheckPlainPassword(newSecret); err != nil {
+			status.SetText("New password: " + err.Error())
+			return
+		}
+		if !a.confirmPlainPassword(modal, oldPlain, len(newSecret)) {
+			clear(oldSecret)
+			clear(newSecret)
+			status.SetText("Cancelled: the password was not changed.")
+			return
+		}
+	case mode == 1:
 		if newText == "" {
 			status.SetText("Enter the new passphrase.")
 			return
@@ -263,14 +316,18 @@ func (a *app) changeAction(
 			status.SetText("The new passphrases do not match.")
 			return
 		}
-		newPhrase = []byte(newText)
-	case 2:
-		newPhrase = nil
+		newSecret = []byte(newText)
+	case mode == 0 && !oldPlain:
+		newSecret = append([]byte(nil), oldSecret...)
+	default:
+		// Remove, or adoption: a VeraCrypt password is not a passphrase to
+		// keep, so the volume gets the YubiKey-only password.
+		newSecret = nil
 	}
 
 	a.startOperation(modal, status, cancel, primary, func(setStatus func(string)) error {
-		defer clear(oldPhrase)
-		defer clear(newPhrase)
+		defer clear(oldSecret)
+		defer clear(newSecret)
 
 		mounted, err := a.volumeMounted(path)
 		if err != nil {
@@ -280,32 +337,81 @@ func (a *app) changeAction(
 			return errors.New("unmount the volume before changing its password")
 		}
 
-		oldUnlocker := winmount.NewPassphraseUnlocker(slot, oldPhrase, func() {
-			setStatus("Touch your YubiKey.")
-		})
-		defer oldUnlocker.Close()
-		newUnlocker := winmount.NewPassphraseUnlocker(slot, newPhrase, func() {
-			setStatus("Touch your YubiKey.")
-		})
-		defer newUnlocker.Close()
-
-		setStatus("Rekeying volume...")
-		newFn := vc.PasswordFunc(newUnlocker.V2)
+		touch := func() { setStatus("Touch your YubiKey.") }
+		var newFn vc.PasswordFunc
+		if newPlain {
+			newFn = constantPassword(newSecret)
+		} else {
+			newUnlocker := winmount.NewPassphraseUnlocker(slot, newSecret, touch)
+			defer newUnlocker.Close()
+			newFn = vc.PasswordFunc(newUnlocker.V2)
+		}
 		rekey := func(oldFn vc.PasswordFunc) error {
 			return vc.Rekey(path, pim, oldFn, newPIM, newFn)
 		}
-		err = rekey(vc.PasswordFunc(oldUnlocker.V2))
-		if err != nil && errors.Is(err, vc.ErrBadHeader) && len(oldPhrase) > 0 {
-			if legacyErr := rekey(vc.PasswordFunc(oldUnlocker.V1)); legacyErr == nil {
-				a.logf("updated %s from password format v1 to v2", path)
-				return nil
+
+		setStatus("Rekeying volume...")
+		if oldPlain {
+			if err := rekey(constantPassword(oldSecret)); err != nil {
+				return winmount.NoYubiKeyHint(err)
+			}
+		} else {
+			oldUnlocker := winmount.NewPassphraseUnlocker(slot, oldSecret, touch)
+			defer oldUnlocker.Close()
+			err = rekey(vc.PasswordFunc(oldUnlocker.V2))
+			if err != nil && errors.Is(err, vc.ErrBadHeader) && len(oldSecret) > 0 {
+				if legacyErr := rekey(vc.PasswordFunc(oldUnlocker.V1)); legacyErr == nil {
+					a.logf("updated %s from password format v1 to v2", path)
+					err = nil
+				}
+			}
+			if err != nil {
+				return err
 			}
 		}
-		return err
+		switch {
+		case newPlain && !oldPlain:
+			a.logf("%s no longer needs the YubiKey: the VeraCrypt password alone opens it", path)
+		case !newPlain && oldPlain:
+			a.logf("%s now needs the YubiKey; the old password no longer opens it", path)
+		}
+		return nil
 	}, func() {
 		a.logf("password changed for %s", path)
 		a.setStatus(statusOK, "Password changed for "+filepath.Base(path)+".")
 	})
+}
+
+// confirmPlainPassword asks before a volume gets a typed VeraCrypt password:
+// releasing it from the YubiKey needs an explicit yes, and a short password
+// gets VeraCrypt's warning.
+func (a *app) confirmPlainPassword(modal *ui.Modal, oldPlain bool, size int) bool {
+	var text, title string
+	if !oldPlain {
+		title = "Remove the YubiKey from this volume"
+		text = "The volume will no longer need the YubiKey: anyone who has the new " +
+			"VeraCrypt password can open it, also with stock VeraCrypt.\n\n"
+	}
+	if size < winmount.WeakPasswordSize {
+		if title == "" {
+			title = "Short password"
+		}
+		text += fmt.Sprintf("The new password is shorter than %d characters: "+
+			"VeraCrypt considers such passwords weak.\n\n", winmount.WeakPasswordSize)
+	}
+	if text == "" {
+		return true
+	}
+	text += "Continue?"
+	id, _ := modal.Hwnd().MessageBox(text, title, co.MB_YESNO|co.MB_ICONWARNING|co.MB_DEFBUTTON2)
+	return id == co.ID_YES
+}
+
+// constantPassword returns a copy of password for any salt.
+func constantPassword(password []byte) vc.PasswordFunc {
+	return func([]byte) ([]byte, error) {
+		return append([]byte(nil), password...), nil
+	}
 }
 
 func (a *app) openDriver(setStatus func(string)) (*winioctl.Driver, error) {

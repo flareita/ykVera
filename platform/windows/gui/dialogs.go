@@ -42,13 +42,16 @@ func (a *app) openMount() {
 	pim := ui.NewEdit(modal,
 		ui.OptsEdit().Text("0").Position(ui.Dpi(300, 88)).Width(ui.DpiX(100)))
 
-	ui.NewStatic(modal, ui.OptsStatic().Text("Passphrase (optional)").Position(ui.Dpi(20, 125)))
+	phraseLabel := ui.NewStatic(modal, ui.OptsStatic().Text("Passphrase (optional)").Position(ui.Dpi(20, 125)))
 	phrase := ui.NewEdit(modal,
 		ui.OptsEdit().Position(ui.Dpi(160, 123)).Width(ui.DpiX(360)).
 			CtrlStyle(co.ES_PASSWORD|co.ES_AUTOHSCROLL))
 
 	readonly := ui.NewCheckBox(modal,
 		ui.OptsCheckBox().Text("Read-only").Position(ui.Dpi(20, 158)))
+	// Off every time the dialog opens: the dialog is built anew each time.
+	noYubiKey := ui.NewCheckBox(modal,
+		ui.OptsCheckBox().Text("Use VeraCrypt password (no YubiKey)").Position(ui.Dpi(130, 158)))
 
 	status := newReadOnlyBox(modal, 20, 190, 500, 60, true)
 	s.text(status, a.theme.fonts.body, colorText, colorCard)
@@ -63,11 +66,23 @@ func (a *app) openMount() {
 			path.SetText(selected)
 		}
 	})
+	noYubiKey.On().BnClicked(func() {
+		// The field holds either the YubiKey passphrase or the whole
+		// VeraCrypt password: never carry one over as the other.
+		phrase.SetText("")
+		plain := noYubiKey.IsChecked()
+		slot.Hwnd().EnableWindow(!plain)
+		if plain {
+			phraseLabel.SetTextAndResize("VeraCrypt password")
+		} else {
+			phraseLabel.SetTextAndResize("Passphrase (optional)")
+		}
+	})
 	cancel.On().BnClicked(func() { closeModal(modal) })
 	mount.On().BnClicked(func() {
 		slotNo := slot.SelectedIndex() + 1
 		a.mountAction(modal, status, cancel, mount,
-			path.Text(), slotNo, pim.Text(), phrase.Text(), readonly.IsChecked())
+			path.Text(), slotNo, pim.Text(), phrase.Text(), readonly.IsChecked(), noYubiKey.IsChecked())
 	})
 
 	s.attach(modal, nil)
@@ -161,7 +176,7 @@ func (a *app) openChangePassword() {
 		ui.OptsModal().
 			ClassBrush(a.theme.brush(colorWindow)).
 			Title("Change password").
-			Size(ui.Dpi(620, 470)).
+			Size(ui.Dpi(620, 540)).
 			Style(modalStyle),
 	)
 
@@ -178,33 +193,68 @@ func (a *app) openChangePassword() {
 	pim := ui.NewEdit(modal,
 		ui.OptsEdit().Text("0").Position(ui.Dpi(300, 88)).Width(ui.DpiX(80)))
 
-	ui.NewStatic(modal, ui.OptsStatic().Text("Current passphrase (if any)").Position(ui.Dpi(20, 125)))
+	ui.NewStatic(modal, ui.OptsStatic().Text("Current access").Position(ui.Dpi(20, 125)))
+	currentAccess := ui.NewComboBox(modal,
+		ui.OptsComboBox().Texts(accessYubiKey, accessPassword).Select(0).Position(ui.Dpi(220, 123)).Width(ui.DpiX(200)))
+	currentLabel := ui.NewStatic(modal, ui.OptsStatic().Text("Current passphrase (if any)").Position(ui.Dpi(20, 160)))
 	current := ui.NewEdit(modal,
-		ui.OptsEdit().Position(ui.Dpi(210, 123)).Width(ui.DpiX(390)).
+		ui.OptsEdit().Position(ui.Dpi(220, 158)).Width(ui.DpiX(380)).
 			CtrlStyle(co.ES_PASSWORD|co.ES_AUTOHSCROLL))
 
-	ui.NewStatic(modal, ui.OptsStatic().Text("New passphrase").Position(ui.Dpi(20, 160)))
+	ui.NewStatic(modal, ui.OptsStatic().Text("New access").Position(ui.Dpi(20, 195)))
+	newAccess := ui.NewComboBox(modal,
+		ui.OptsComboBox().Texts(accessYubiKey, accessPassword).Select(0).Position(ui.Dpi(220, 193)).Width(ui.DpiX(200)))
+	ui.NewStatic(modal, ui.OptsStatic().Text("New passphrase").Position(ui.Dpi(20, 230)))
 	mode := ui.NewComboBox(modal,
-		ui.OptsComboBox().Texts("Keep current", "Set new", "Remove").Select(0).Position(ui.Dpi(150, 158)).Width(ui.DpiX(150)))
+		ui.OptsComboBox().Texts("Keep current", "Set new", "Remove").Select(0).Position(ui.Dpi(220, 228)).Width(ui.DpiX(200)))
 
-	ui.NewStatic(modal, ui.OptsStatic().Text("New passphrase").Position(ui.Dpi(20, 195)))
+	newLabel := ui.NewStatic(modal, ui.OptsStatic().Text("New passphrase").Position(ui.Dpi(20, 265)))
 	newPhrase := ui.NewEdit(modal,
-		ui.OptsEdit().Position(ui.Dpi(150, 193)).Width(ui.DpiX(450)).
+		ui.OptsEdit().Position(ui.Dpi(220, 263)).Width(ui.DpiX(380)).
 			CtrlStyle(co.ES_PASSWORD|co.ES_AUTOHSCROLL))
-	ui.NewStatic(modal, ui.OptsStatic().Text("Repeat new passphrase").Position(ui.Dpi(20, 230)))
+	confirmLabel := ui.NewStatic(modal, ui.OptsStatic().Text("Repeat new passphrase").Position(ui.Dpi(20, 300)))
 	confirm := ui.NewEdit(modal,
-		ui.OptsEdit().Position(ui.Dpi(180, 228)).Width(ui.DpiX(420)).
+		ui.OptsEdit().Position(ui.Dpi(220, 298)).Width(ui.DpiX(380)).
 			CtrlStyle(co.ES_PASSWORD|co.ES_AUTOHSCROLL))
 
-	ui.NewStatic(modal, ui.OptsStatic().Text("New PIM (empty = keep)").Position(ui.Dpi(20, 265)))
+	ui.NewStatic(modal, ui.OptsStatic().Text("New PIM (empty = keep)").Position(ui.Dpi(20, 335)))
 	newPIM := ui.NewEdit(modal,
-		ui.OptsEdit().Position(ui.Dpi(180, 263)).Width(ui.DpiX(100)))
+		ui.OptsEdit().Position(ui.Dpi(220, 333)).Width(ui.DpiX(100)))
 
-	status := newReadOnlyBox(modal, 20, 300, 580, 60, true)
+	status := newReadOnlyBox(modal, 20, 370, 580, 60, true)
 	s.text(status, a.theme.fonts.body, colorText, colorCard)
 
-	cancel := s.button(modal, buttonPlain, "Cancel", 420, 392, 90, 30, colorWindow)
-	change := s.button(modal, buttonPrimary, "Change", 520, 392, 90, 30, colorWindow)
+	cancel := s.button(modal, buttonPlain, "Cancel", 420, 462, 90, 30, colorWindow)
+	change := s.button(modal, buttonPrimary, "Change", 520, 462, 90, 30, colorWindow)
+
+	// The slot is needed only while one side uses the YubiKey. A field never
+	// keeps a passphrase when it becomes a VeraCrypt password, or vice versa.
+	updateSlot := func() {
+		slot.Hwnd().EnableWindow(currentAccess.SelectedIndex() == 0 || newAccess.SelectedIndex() == 0)
+	}
+	currentAccess.On().CbnSelChange(func() {
+		current.SetText("")
+		if currentAccess.SelectedIndex() == 1 {
+			currentLabel.SetTextAndResize("Current VeraCrypt password")
+		} else {
+			currentLabel.SetTextAndResize("Current passphrase (if any)")
+		}
+		updateSlot()
+	})
+	newAccess.On().CbnSelChange(func() {
+		newPhrase.SetText("")
+		confirm.SetText("")
+		plain := newAccess.SelectedIndex() == 1
+		mode.Hwnd().EnableWindow(!plain)
+		if plain {
+			newLabel.SetTextAndResize("New VeraCrypt password")
+			confirmLabel.SetTextAndResize("Repeat new VeraCrypt password")
+		} else {
+			newLabel.SetTextAndResize("New passphrase")
+			confirmLabel.SetTextAndResize("Repeat new passphrase")
+		}
+		updateSlot()
+	})
 
 	choose.On().BnClicked(func() {
 		if selected, err := openFileDialog(modal.Hwnd(), "Choose a VeraCrypt volume"); err != nil {
@@ -216,13 +266,21 @@ func (a *app) openChangePassword() {
 	cancel.On().BnClicked(func() { closeModal(modal) })
 	change.On().BnClicked(func() {
 		a.changeAction(modal, status, cancel, change,
-			path.Text(), slot.SelectedIndex()+1, pim.Text(), current.Text(),
-			mode.SelectedIndex(), newPhrase.Text(), confirm.Text(), newPIM.Text())
+			path.Text(), slot.SelectedIndex()+1, pim.Text(),
+			currentAccess.SelectedIndex() == 1, current.Text(),
+			newAccess.SelectedIndex() == 1, mode.SelectedIndex(),
+			newPhrase.Text(), confirm.Text(), newPIM.Text())
 	})
 
 	s.attach(modal, nil)
 	modal.ShowModal()
 }
+
+// Choices for the current and the new access in Change password.
+const (
+	accessYubiKey  = "YubiKey"
+	accessPassword = "VeraCrypt password"
+)
 
 func (a *app) openPermissions() {
 	s := a.theme.newSkin(colorWindow)

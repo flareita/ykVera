@@ -90,7 +90,7 @@ Installer (needs Inno Setup 6.3+, see [installer/README.md](installer/README.md)
 python scripts\build-installer.py --arch x64
 ```
 
-Output: `dist\ykVera-1.0.0-beta-<arch>-setup.exe`.
+Output: `dist\ykVera-1.1.0-<arch>-setup.exe`.
 
 ## Driver loading
 
@@ -136,6 +136,9 @@ If files stay open, the Restart Manager names the programs that hold them.
   mounted-volumes list, log
 - Create asks for the passphrase twice and refuses to overwrite an existing
   file
+- Unlock without the YubiKey: `mount -no-yubikey`, `change-password
+  -no-yubikey` / `-new-no-yubikey`, and the matching GUI options. Done, as on
+  macOS; not yet tested on a Windows host
 
 Password format v2:
 `hex(PBKDF2-SHA512(passphrase, "ykvera-v2" || response, 500k))`.
@@ -151,6 +154,9 @@ Password format v2:
 .\dist\windows-x64\ykvera-win.exe create -size 20G -fs exfat -label Vault C:\vault.hc
 .\dist\windows-x64\ykvera-win.exe change-password -passphrase C:\vault.hc
 .\dist\windows-x64\ykvera-win.exe show-password -passphrase C:\vault.hc
+.\dist\windows-x64\ykvera-win.exe mount -no-yubikey C:\stock-veracrypt.hc
+.\dist\windows-x64\ykvera-win.exe change-password -no-yubikey C:\old.hc       # adopt
+.\dist\windows-x64\ykvera-win.exe change-password -new-no-yubikey C:\vault.hc # release
 .\dist\windows-x64\ykvera-win.exe list
 .\dist\windows-x64\ykvera-win.exe unmount D:
 .\dist\windows-x64\ykvera-win.exe status
@@ -159,10 +165,17 @@ Password format v2:
 - `-driver PATH`: driver to use instead of `driver\veracrypt.sys` next to the
   executable
 - `-no-install`: use the running driver
+- `-no-yubikey` (mount, change-password): the volume is opened with a typed
+  VeraCrypt password, never with the YubiKey. Not with `-slot` or
+  `-passphrase`. Use it for stock VeraCrypt volumes, or for recovery with the
+  password printed by `show-password`. Add `-pim N` if the volume has a PIM.
+  Keyfiles are not supported
+- `-new-no-yubikey` (change-password): the volume gets a typed VeraCrypt
+  password, prompted twice, and no longer needs the YubiKey. Use a long
+  password: anyone who has it can open the volume
 
 ## Not implemented yet
 
-- Volumes with a plain password and no YubiKey
 - Create without elevation (`format.com` needs administrator rights)
 - Windows test of Create. The "format this disk" dialog may appear before
   `format.com` runs

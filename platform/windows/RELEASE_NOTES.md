@@ -3,6 +3,33 @@
 Windows port only. The macOS release notes are in the root `RELEASE_NOTES.md`
 on `main`.
 
+## 1.1.0
+
+### Unlock without the YubiKey
+
+Ported from the macOS 1.1.0 changes.
+
+- **Mount** has a "Use VeraCrypt password (no YubiKey)" option, and the CLI
+  has `ykvera-win mount -no-yubikey`. It opens:
+  - stock VeraCrypt volumes;
+  - a ykVera volume whose key is lost, using the password saved from
+    `ykvera-win show-password`.
+
+  The volume is never changed. The option is off every time the Mount dialog
+  opens. Switching it clears the field, so the typed password is never mixed
+  with the YubiKey passphrase.
+- **Change password** has a choice for the current and the new access:
+  YubiKey or VeraCrypt password.
+  - VeraCrypt password → YubiKey adopts an existing volume, as
+    `-old-password-stdin` already did from the CLI.
+  - YubiKey → VeraCrypt password releases a volume, so it no longer needs the
+    key. This needs an explicit confirmation, and passwords shorter than 20
+    characters get VeraCrypt's warning.
+  - The CLI has `change-password -no-yubikey` and `-new-no-yubikey`.
+    `-old-password-stdin` still works.
+- New volumes always use the YubiKey.
+- A rejected VeraCrypt password hints that the volume may need the YubiKey.
+
 ## 1.0.0-beta
 
 First public test release. Not yet tested on every Windows version: use test
@@ -36,4 +63,5 @@ volumes or keep a backup.
 ### Known limits
 
 - Create needs administrator rights (`format.com`)
-- Volumes with a plain password and no YubiKey are not supported yet
+- Volumes with a plain password and no YubiKey are not supported yet (added
+  in 1.1.0)
