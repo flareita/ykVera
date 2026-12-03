@@ -41,10 +41,31 @@ type guiRequest struct {
 	Quick    bool   `json:"quick"`
 	NoFormat bool   `json:"no_format"`
 
+	// Without the YubiKey (mount, change-password): Password is the typed
+	// VeraCrypt password and replaces Slot and Passphrase.
+	NoYubiKey bool   `json:"no_yubikey"`
+	Password  string `json:"password"`
+
 	// change-password
 	NewPassphrase    string `json:"new_passphrase"`
 	RemovePassphrase bool   `json:"remove_passphrase"`
 	NewPIM           *int   `json:"new_pim,omitempty"`
+	// NewNoYubiKey sets NewPassword as a plain VeraCrypt password, so the
+	// volume no longer needs the YubiKey.
+	NewNoYubiKey bool   `json:"new_no_yubikey"`
+	NewPassword  string `json:"new_password"`
+}
+
+// checkPlainPassword validates the password fields of a request that does
+// not use the YubiKey.
+func checkPlainPassword(field, pw, phrase string) error {
+	if pw == "" {
+		return fmt.Errorf("%s is required without the YubiKey", field)
+	}
+	if phrase != "" {
+		return fmt.Errorf("%s cannot be combined with a YubiKey passphrase", field)
+	}
+	return nil
 }
 
 type guiEvent struct {
@@ -176,14 +197,23 @@ func runGUI(r io.Reader, w io.Writer) error {
 func runGUIAction(req guiRequest, proto *guiProtocol, q *phraseQueue) (guiResponse, error) {
 	switch req.Action {
 	case "mount":
-		args := []string{"-slot", strconv.Itoa(req.Slot), "-pim", strconv.Itoa(req.PIM)}
+		args := []string{"-pim", strconv.Itoa(req.PIM)}
+		if req.NoYubiKey {
+			if err := checkPlainPassword("password", req.Password, req.Passphrase); err != nil {
+				return guiResponse{}, err
+			}
+			args = append(args, "-no-yubikey")
+			q.add(req.Password)
+		} else {
+			args = append(args, "-slot", strconv.Itoa(req.Slot))
+		}
 		if req.ReadOnly {
 			args = append(args, "-ro")
 		}
 		if req.MountPoint != "" {
 			args = append(args, "-mountpoint", req.MountPoint)
 		}
-		if req.Passphrase != "" {
+		if !req.NoYubiKey && req.Passphrase != "" {
 			args = append(args, "-passphrase")
 			q.add(req.Passphrase)
 		}
@@ -221,6 +251,9 @@ func runGUIAction(req guiRequest, proto *guiProtocol, q *phraseQueue) (guiRespon
 		return guiResponse{OK: true, Volumes: all}, nil
 
 	case "create":
+		if req.NoYubiKey {
+			return guiResponse{}, errors.New("new volumes always use the YubiKey")
+		}
 		if req.Size <= 0 {
 			return guiResponse{}, errors.New("size must be positive")
 		}
@@ -266,15 +299,32 @@ func runGUIAction(req guiRequest, proto *guiProtocol, q *phraseQueue) (guiRespon
 		if req.NewPassphrase != "" && req.RemovePassphrase {
 			return guiResponse{}, errors.New("new_passphrase and remove_passphrase are mutually exclusive")
 		}
+		if req.NewNoYubiKey && (req.NewPassphrase != "" || req.RemovePassphrase) {
+			return guiResponse{}, errors.New("new_no_yubikey cannot be combined with new_passphrase or remove_passphrase")
+		}
 		args := []string{"-slot", strconv.Itoa(req.Slot), "-pim", strconv.Itoa(req.PIM)}
 		if req.NewPIM != nil {
 			args = append(args, "-new-pim", strconv.Itoa(*req.NewPIM))
 		}
-		if req.Passphrase != "" {
+		// The current password is read before the new one.
+		if req.NoYubiKey {
+			if err := checkPlainPassword("password", req.Password, req.Passphrase); err != nil {
+				return guiResponse{}, err
+			}
+			args = append(args, "-no-yubikey")
+			q.add(req.Password)
+		} else if req.Passphrase != "" {
 			args = append(args, "-passphrase")
 			q.add(req.Passphrase)
 		}
 		switch {
+		case req.NewNoYubiKey:
+			if req.NewPassword == "" {
+				return guiResponse{}, errors.New("new_password is required with new_no_yubikey")
+			}
+			args = append(args, "-new-no-yubikey")
+			q.add(req.NewPassword)
+			q.add(req.NewPassword) // prompted twice
 		case req.RemovePassphrase:
 			args = append(args, "-no-new-passphrase")
 		case req.NewPassphrase != "":

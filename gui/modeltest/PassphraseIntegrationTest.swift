@@ -65,7 +65,63 @@ struct PassphraseIntegrationTest {
         model.forgetExpiredPassphraseIfNeeded()
         check(model.status == "unchanged", "an empty passphrase must not change the status")
 
+        checkMountWithoutYubiKey()
+
         print("passphrase integration test: OK")
+    }
+
+    /// Mounting with a VeraCrypt password never asks for Input Monitoring, is
+    /// not remembered, and never mixes the password with the passphrase.
+    @MainActor
+    private static func checkMountWithoutYubiKey() {
+        var requests = 0
+        let model = AppModel(
+            inputMonitoringGranted: { false },
+            requestInputMonitoring: { requests += 1 }
+        )
+        check(requests == 0, "Input Monitoring must not be requested at launch")
+        check(!model.needsInputMonitoring, "no permission banner before the YubiKey is used")
+
+        model.volumePath = "/nonexistent/ykvera-model-test.hc"
+        model.passphrase = "pin"
+        model.openMount()
+        check(requests == 0, "opening Mount must not request Input Monitoring")
+        check(!model.mountWithoutYubiKey, "Mount must start in YubiKey mode")
+
+        model.mountWithoutYubiKey = true
+        model.veraPassword = "vera password"
+        let plain = model.mountRequest()
+        check(plain?.noYubiKey == true, "the request must ask for no YubiKey")
+        check(plain?.password == "vera password", "the VeraCrypt password must be sent as password")
+        check(plain?.passphrase == nil, "the YubiKey passphrase must not be sent without the YubiKey")
+
+        model.veraPassword = String(repeating: "x", count: AppModel.maxPasswordBytes + 1)
+        check(model.mountRequest() == nil, "a password over 128 bytes must be refused")
+        model.veraPassword = "vera password"
+
+        // busy keeps run() from starting a helper process; the permission
+        // check happens before it.
+        model.busy = true
+        model.mount()
+        check(requests == 0, "a password-only mount must not request Input Monitoring")
+
+        model.showMount = false
+        model.openMount()
+        check(!model.mountWithoutYubiKey, "the password-only option must not be remembered")
+        check(model.veraPassword.isEmpty, "the VeraCrypt password must be forgotten")
+
+        let keyed = model.mountRequest()
+        check(keyed?.noYubiKey == nil && keyed?.password == nil, "YubiKey mode must not send a password")
+        check(keyed?.passphrase == "pin", "YubiKey mode must send the passphrase")
+
+        model.busy = true
+        model.mount()
+        check(requests == 1, "a YubiKey mount must request Input Monitoring")
+        check(model.needsInputMonitoring, "a refused permission must show the banner")
+
+        let bad = "vc: header did not decrypt (wrong YubiKey/passphrase/PIM)"
+        check(AppModel.withBadPasswordHint(bad, hint: "H").hasSuffix(" H"), "a wrong password must get the hint")
+        check(AppModel.withBadPasswordHint("other", hint: "H") == "other", "other errors must not get the hint")
     }
 
     private static func check(_ condition: @autoclosure () -> Bool, _ message: String) {

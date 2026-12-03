@@ -18,14 +18,23 @@ struct GuiRequest: Encodable {
     var newPassphrase: String?
     var removePassphrase: Bool?
     var newPIM: Int?
+    /// Unlock with a typed VeraCrypt password instead of the YubiKey.
+    var noYubiKey: Bool?
+    var password: String?
+    /// change-password: the new password is a typed VeraCrypt password.
+    var newNoYubiKey: Bool?
+    var newPassword: String?
 
     enum CodingKeys: String, CodingKey {
         case action, file, slot, pim, passphrase, readonly, mountpoint, force
-        case size, cipher, fs, label, quick
+        case size, cipher, fs, label, quick, password
         case noFormat = "no_format"
         case newPassphrase = "new_passphrase"
         case removePassphrase = "remove_passphrase"
         case newPIM = "new_pim"
+        case noYubiKey = "no_yubikey"
+        case newNoYubiKey = "new_no_yubikey"
+        case newPassword = "new_password"
     }
 }
 

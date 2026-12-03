@@ -46,6 +46,11 @@ Common flags:
   -passphrase[=V] second factor, combined with the response (prompted if V is omitted)
   -pim N          VeraCrypt PIM (default 0 = 500000 PBKDF2 iterations)
 
+Without a YubiKey (mount, change-password):
+  -no-yubikey     unlock with a typed VeraCrypt password: stock VeraCrypt
+                  volumes, or recovery with the password from show-password
+  -new-no-yubikey (change-password) switch the volume to a typed password
+
 Run "ykvera <command> -h" for command flags.
 `
 
@@ -110,12 +115,94 @@ type keyFlags struct {
 	slot       int
 	passphrase optionalValue
 	pim        int
+	// noYubiKey: the volume is unlocked with a typed VeraCrypt password
+	// instead of the YubiKey (stock VeraCrypt volumes, recovery).
+	noYubiKey bool
 }
 
 func (k *keyFlags) register(fs *flag.FlagSet) {
 	fs.IntVar(&k.slot, "slot", 1, "YubiKey slot (1 or 2)")
 	fs.Var(&k.passphrase, "passphrase", "add a passphrase as a second factor (prompted; -passphrase=VALUE to pass it directly)")
 	fs.IntVar(&k.pim, "pim", 0, "VeraCrypt PIM")
+}
+
+// registerNoYubiKey adds -no-yubikey, for the commands that can open a volume
+// with a plain VeraCrypt password.
+func (k *keyFlags) registerNoYubiKey(fs *flag.FlagSet, usage string) {
+	fs.BoolVar(&k.noYubiKey, "no-yubikey", false, usage)
+}
+
+// checkNoYubiKey rejects the YubiKey flags together with -no-yubikey.
+func (k *keyFlags) checkNoYubiKey(fs *flag.FlagSet) error {
+	if !k.noYubiKey {
+		return nil
+	}
+	if k.passphrase.enabled() {
+		return errors.New("-no-yubikey cannot be combined with -passphrase: type the whole VeraCrypt password instead")
+	}
+	if flagGiven(fs, "slot") {
+		return errors.New("-no-yubikey cannot be combined with -slot")
+	}
+	return nil
+}
+
+func flagGiven(fs *flag.FlagSet, name string) bool {
+	given := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			given = true
+		}
+	})
+	return given
+}
+
+// weakPasswordSize is the length below which VeraCrypt warns about a password.
+const weakPasswordSize = 20
+
+// checkVeraPassword applies VeraCrypt's limits to a typed password.
+func checkVeraPassword(pw []byte) error {
+	if len(pw) == 0 {
+		return errors.New("the VeraCrypt password is empty")
+	}
+	if len(pw) > vc.MaxPasswordSize {
+		return fmt.Errorf("the VeraCrypt password is longer than %d bytes", vc.MaxPasswordSize)
+	}
+	return nil
+}
+
+// readVeraPassword asks for a plain VeraCrypt password (no YubiKey), twice if
+// confirm is set.
+func readVeraPassword(prompt string, confirm bool, read secretReader) ([]byte, error) {
+	pw, err := read(prompt + ": ")
+	if err != nil {
+		return nil, err
+	}
+	if err := checkVeraPassword(pw); err != nil {
+		clear(pw)
+		return nil, err
+	}
+	if confirm {
+		again, err := read("Repeat " + strings.ToLower(prompt[:1]) + prompt[1:] + ": ")
+		if err != nil {
+			clear(pw)
+			return nil, err
+		}
+		match := string(again) == string(pw)
+		clear(again)
+		if !match {
+			clear(pw)
+			return nil, errors.New("passwords do not match")
+		}
+	}
+	return pw, nil
+}
+
+// noYubiKeyHint explains a rejected plain password: the volume may need the key.
+func noYubiKeyHint(err error) error {
+	if errors.Is(err, vc.ErrBadHeader) {
+		return fmt.Errorf("%w; it was tried as a plain VeraCrypt password: if the volume uses a YubiKey, unlock it with the YubiKey instead", err)
+	}
+	return err
 }
 
 // optionalValue is a flag that can be given bare or as -name=VALUE. The flag
@@ -452,6 +539,7 @@ func mountVolume(args []string) (bool, error) {
 	fs := flag.NewFlagSet("mount", flag.ExitOnError)
 	var k keyFlags
 	k.register(fs)
+	k.registerNoYubiKey(fs, "unlock with a typed VeraCrypt password instead of the YubiKey (stock VeraCrypt volumes, recovery)")
 	ro := fs.Bool("ro", false, "mount read-only")
 	mp := fs.String("mountpoint", "", "mount point (default /Volumes/<label>)")
 	fg := fs.Bool("f", false, "stay in the foreground (Ctrl-C unmounts)")
@@ -459,6 +547,9 @@ func mountVolume(args []string) (bool, error) {
 	if len(pos) != 1 {
 		fs.Usage()
 		return false, errors.New("need exactly one FILE")
+	}
+	if err := k.checkNoYubiKey(fs); err != nil {
+		return false, err
 	}
 	abs, err := filepath.Abs(pos[0])
 	if err != nil {
@@ -494,6 +585,10 @@ func mountVolume(args []string) (bool, error) {
 // password format v1 is updated to v2 first, without another touch. If the
 // update fails, the volume is mounted as it is and updated at a later mount.
 func unlockForMount(path string, k keyFlags, readOnly bool) (*vc.Volume, []byte, bool, error) {
+	if k.noYubiKey {
+		vol, pw, err := openWithPassword(path, k.pim, readOnly)
+		return vol, pw, false, err
+	}
 	phrase, err := k.passphraseBytes(false, readSecret)
 	if err != nil {
 		return nil, nil, false, err
@@ -520,6 +615,22 @@ func unlockForMount(path string, k keyFlags, readOnly bool) (*vc.Volume, []byte,
 		return nil, nil, false, err
 	}
 	return vol, pw, updated, nil
+}
+
+// openWithPassword opens path with a typed VeraCrypt password. The YubiKey is
+// never asked and the volume is never changed. It returns the password, which
+// the caller must clear.
+func openWithPassword(path string, pim int, readOnly bool) (*vc.Volume, []byte, error) {
+	pw, err := readVeraPassword("VeraCrypt password", false, readSecret)
+	if err != nil {
+		return nil, nil, err
+	}
+	vol, err := vc.Open(path, pim, readOnly, constant(pw))
+	if err != nil {
+		clear(pw)
+		return nil, nil, noYubiKeyHint(err)
+	}
+	return vol, pw, nil
 }
 
 func printMounted(st *mount.State) {
@@ -869,7 +980,9 @@ func changePassword(args []string) (bool, error) {
 	newPassphrase := fs.Bool("new-passphrase", false, "set a new passphrase (prompted twice)")
 	noNewPassphrase := fs.Bool("no-new-passphrase", false, "remove the current passphrase")
 	newPIMFlag := fs.Int("new-pim", 0, "new PIM (default: keep the current one)")
-	oldStdin := fs.Bool("old-password-stdin", false, "read the current password from stdin instead of the YubiKey (adopt an existing volume)")
+	k.registerNoYubiKey(fs, "the current password is a typed VeraCrypt password, not the YubiKey (prompted; adopt an existing volume)")
+	oldStdin := fs.Bool("old-password-stdin", false, "like -no-yubikey, but read the current password from stdin")
+	newNoYubiKey := fs.Bool("new-no-yubikey", false, "set a typed VeraCrypt password instead of the YubiKey (prompted twice); the volume will no longer need the key")
 	pos := parseInterspersed(fs, args)
 	if len(pos) != 1 {
 		fs.Usage()
@@ -880,6 +993,15 @@ func changePassword(args []string) (bool, error) {
 	}
 	if *oldStdin && k.passphrase.enabled() {
 		return false, errors.New("-old-password-stdin cannot be combined with -passphrase")
+	}
+	if *oldStdin && k.noYubiKey {
+		return false, errors.New("-old-password-stdin and -no-yubikey are mutually exclusive")
+	}
+	if k.noYubiKey && k.passphrase.enabled() {
+		return false, errors.New("-no-yubikey cannot be combined with -passphrase: type the whole VeraCrypt password instead")
+	}
+	if *newNoYubiKey && (*newPassphrase || *noNewPassphrase) {
+		return false, errors.New("-new-no-yubikey cannot be combined with -new-passphrase or -no-new-passphrase")
 	}
 	if k.pim < 0 || k.pim > vc.MaxPIM {
 		return false, fmt.Errorf("PIM must be between 0 and %d", vc.MaxPIM)
@@ -902,21 +1024,26 @@ func changePassword(args []string) (bool, error) {
 		return false, fmt.Errorf("%s is mounted; unmount it first", abs)
 	}
 
-	// rekey runs vc.Rekey with the current password. Without
-	// -old-password-stdin it falls back to password format v1, so a v1 volume
-	// also ends up in v2.
+	// rekey runs vc.Rekey with the current password. With the YubiKey it falls
+	// back to password format v1, so a v1 volume also ends up in v2.
 	var rekey func(newFn vc.PasswordFunc) error
 	var u *unlocker
 	var oldPhrase []byte
 	oldDone := func() {}
-	if *oldStdin {
-		pw, err := readPasswordLine()
+	oldPlain := *oldStdin || k.noYubiKey
+	if oldPlain {
+		var pw []byte
+		if *oldStdin {
+			pw, err = readPasswordLine()
+		} else {
+			pw, err = readVeraPassword("Current VeraCrypt password", false, readSecret)
+		}
 		if err != nil {
 			return false, err
 		}
 		oldDone = func() { clear(pw) }
 		rekey = func(newFn vc.PasswordFunc) error {
-			return vc.Rekey(abs, k.pim, constant(pw), np, newFn)
+			return noYubiKeyHint(vc.Rekey(abs, k.pim, constant(pw), np, newFn))
 		}
 	} else {
 		// Read the current passphrase once. Unless -new-passphrase or
@@ -944,6 +1071,15 @@ func changePassword(args []string) (bool, error) {
 	var newFn vc.PasswordFunc
 	newDone := func() {}
 	switch {
+	case *newNoYubiKey:
+		pw, err := readVeraPassword("New VeraCrypt password", true, readSecret)
+		if err != nil {
+			return false, err
+		}
+		if len(pw) < weakPasswordSize {
+			fmt.Fprintf(os.Stderr, "warning: the new password is shorter than %d characters; VeraCrypt considers such passwords weak\n", weakPasswordSize)
+		}
+		newFn, newDone = constant(pw), func() { clear(pw) }
 	case *newPassphrase:
 		nk.passphrase = optionalValue{value: "true", set: true}
 		newFn, newDone, err = nk.passwordFunc(true)
@@ -966,6 +1102,12 @@ func changePassword(args []string) (bool, error) {
 		fmt.Fprintf(os.Stderr, updatedMessage, abs)
 	}
 	fmt.Fprintln(os.Stderr, "Password changed: new salt generated, data untouched.")
+	switch {
+	case *newNoYubiKey && !oldPlain:
+		fmt.Fprintln(os.Stderr, "The volume no longer needs the YubiKey: the VeraCrypt password alone opens it.")
+	case !*newNoYubiKey && oldPlain:
+		fmt.Fprintln(os.Stderr, "The volume now needs the YubiKey; the old password no longer opens it.")
+	}
 	return updated, nil
 }
 
