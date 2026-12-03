@@ -10,7 +10,8 @@ The volumes are ordinary VeraCrypt volumes. **Program two YubiKeys with the same
 |---|---|
 | File-hosted volumes, including adopting existing VeraCrypt volumes | Partitions and devices, system encryption, encrypting existing plaintext in place |
 | AES, Serpent or Twofish in XTS mode, PBKDF2-HMAC-SHA512 | Other ciphers and cascades, other hashes, Argon2 |
-| Normal volumes with an optional PIM | Hidden volumes, keyfiles, TrueCrypt mode |
+| Normal volumes with an optional PIM | Hidden volumes, keyfiles |
+| TrueCrypt 6.0+ volumes with RIPEMD-160 or SHA-512, opened or converted (see [TrueCrypt volumes](#truecrypt-volumes)) | TrueCrypt Whirlpool, TrueCrypt before 6.0 |
 | macOS | Linux (not implemented yet) |
 
 ykvera does not encrypt existing files in place: create a volume and copy the data into it. It can also adopt an existing VeraCrypt volume, only its headers are re-encrypted (see [Adopting an existing volume](#adopting-an-existing-volume)).
@@ -293,6 +294,15 @@ printf '%s\n' "$CURRENT_PASSWORD" | ykvera change-password -old-password-stdin ~
 
 From then on, `ykvera mount ~/old.hc` unlocks it with the YubiKey. If the volume uses an unsupported cipher or KDF, adoption fails and the volume is left unchanged.
 
+## TrueCrypt volumes
+
+ykvera opens TrueCrypt 6.0 and later volumes whose header key uses RIPEMD-160 (TrueCrypt's default) or SHA-512, with AES, Serpent or Twofish. TrueCrypt has no PIM: leave `-pim` at 0.
+
+- `ykvera mount -no-yubikey old.tc` mounts it with its TrueCrypt password and does not change it. The CLI notes that it is a TrueCrypt volume.
+- `change-password -no-yubikey` converts it to VeraCrypt while adopting it: both headers are rewritten in the VeraCrypt format (SHA-512, 500000 iterations or the `-new-pim`), the data is not touched. Add `-new-no-yubikey` to keep a typed password instead of the YubiKey. After the conversion, TrueCrypt no longer opens the volume; stock VeraCrypt does.
+
+Copy the volume file before converting it. Whirlpool, cascades and volumes from TrueCrypt before 6.0 are not supported: the mount and the conversion fail and the volume is left unchanged. A wrong password and an unsupported format give the same error.
+
 ## Releasing a volume
 
 `change-password -new-no-yubikey` does the opposite of adopting: the volume gets a typed VeraCrypt password, with a new salt, and no longer needs the YubiKey. Stock VeraCrypt and `ykvera mount -no-yubikey` open it. In the app, choose **VeraCrypt password** as the new access and confirm. Use a long password: anyone who has it can open the volume.
@@ -334,7 +344,7 @@ The backup is a second YubiKey with the same secret (see [YubiKey setup](#yubike
 
 `go test ./...` runs on macOS and Linux, the `*_darwin_test.go` files run on macOS only. The tests cover:
 
-- real VeraCrypt volumes from cryptsetup's test suite, and a TrueCrypt Twofish volume (`internal/vc/testdata`),
+- real VeraCrypt and TrueCrypt (RIPEMD-160 and SHA-512, header v4 and v5) volumes from cryptsetup's test suite (`internal/vc/testdata`), including their conversion to VeraCrypt,
 - wrong password and wrong PIM,
 - create, reopen, unaligned writes, fallback to the backup header, and refusal to overwrite an existing file,
 - rekey: changing the password and PIM, rotating the salt, repairing a damaged primary header, adopting a volume,

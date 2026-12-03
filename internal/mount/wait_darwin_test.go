@@ -86,6 +86,9 @@ func TestHDIUtilHint(t *testing.T) {
 	if !strings.Contains(noFS, "exfat") {
 		t.Errorf("no-filesystem hint = %q, want the exFAT advice", noFS)
 	}
+	if !strings.Contains(noFS, "HFS+") || !strings.Contains(noFS, "without -ro") {
+		t.Errorf("no-filesystem hint = %q, want the HFS+ journal advice", noFS)
+	}
 	if strings.Contains(noFS, "Network Volumes") {
 		t.Errorf("no-filesystem hint wrongly mentions Network Volumes: %q", noFS)
 	}

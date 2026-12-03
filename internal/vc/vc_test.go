@@ -304,3 +304,111 @@ func TestXTSMatchesXCrypto(t *testing.T) {
 		}
 	}
 }
+
+// readBoot opens path with pw and checks that sector 0 is the DEAD-BABE FAT
+// boot sector of the cryptsetup test images.
+func readBoot(t *testing.T, path, pw string) *Volume {
+	t.Helper()
+	v, err := Open(path, 0, true, fixed(pw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { v.Close() })
+	boot := make([]byte, SectorSize)
+	if _, err := v.ReadAt(boot, 0); err != nil {
+		t.Fatal(err)
+	}
+	if boot[510] != 0x55 || boot[511] != 0xAA || !bytes.Contains(boot[:0x60], []byte{0xBE, 0xBA, 0xAD, 0xDE}) {
+		t.Fatalf("%s: wrong decryption of sector 0: % x", path, boot[:64])
+	}
+	return v
+}
+
+// TrueCrypt 7.x (header v5) and 6.x (header v4) volumes with TrueCrypt's
+// default RIPEMD-160 header key, and the SHA-512 one, open through Open.
+func TestOpenTrueCryptVolumes(t *testing.T) {
+	for _, tc := range []struct {
+		path   string
+		cipher Cipher
+	}{
+		{"testdata/tc_5-ripemd160-xts-aes", AES},
+		{"testdata/tc_4-ripemd160-xts-aes", AES},
+		{"testdata/tc_5-sha512-xts-twofish", Twofish},
+	} {
+		t.Run(filepath.Base(tc.path), func(t *testing.T) {
+			v := readBoot(t, tc.path, "aaaaaaaaaaaa")
+			if !v.TrueCrypt() || v.Cipher() != tc.cipher {
+				t.Fatalf("TrueCrypt=%v cipher=%v", v.TrueCrypt(), v.Cipher())
+			}
+		})
+	}
+}
+
+func TestTrueCryptRejectsWrongPasswordAndPIM(t *testing.T) {
+	const path = "testdata/tc_5-ripemd160-xts-aes"
+	if _, err := Open(path, 0, true, fixed("aaaaaaaaaaab")); !errors.Is(err, ErrBadHeader) {
+		t.Fatalf("wrong password: got %v", err)
+	}
+	// TrueCrypt has no PIM: a PIM means a VeraCrypt volume.
+	if _, err := Open(path, 1, true, fixed("aaaaaaaaaaaa")); !errors.Is(err, ErrBadHeader) {
+		t.Fatalf("PIM 1: got %v", err)
+	}
+}
+
+func TestVeraCryptVolumeIsNotTrueCrypt(t *testing.T) {
+	if v := readBoot(t, "testdata/vc_1-sha512-xts-aes", "aaaaaaaaaaaa"); v.TrueCrypt() {
+		t.Fatal("VeraCrypt volume reported as TrueCrypt")
+	}
+}
+
+// Rekey converts a TrueCrypt volume to VeraCrypt: both headers get the VERA
+// magic and a SHA-512 key, the data is untouched.
+func TestRekeyConvertsTrueCrypt(t *testing.T) {
+	for _, src := range []string{"testdata/tc_5-ripemd160-xts-aes", "testdata/tc_4-ripemd160-xts-aes"} {
+		t.Run(filepath.Base(src), func(t *testing.T) {
+			orig, err := os.ReadFile(src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(t.TempDir(), "v.tc")
+			if err := os.WriteFile(path, orig, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := Rekey(path, 0, fixed("aaaaaaaaaaaa"), 0, fixed("new password")); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Open(path, 0, true, fixed("aaaaaaaaaaaa")); !errors.Is(err, ErrBadHeader) {
+				t.Fatalf("old password still opens: %v", err)
+			}
+			if v := readBoot(t, path, "new password"); v.TrueCrypt() || v.Cipher() != AES {
+				t.Fatalf("TrueCrypt=%v cipher=%v", v.TrueCrypt(), v.Cipher())
+			}
+
+			conv, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, off := range []int{0, len(conv) - HeaderGroupSize} {
+				raw := conv[off : off+HeaderSize]
+				h, err := DecryptHeader(raw, HeaderKey([]byte("new password"), Salt(raw), 0))
+				if err != nil {
+					t.Fatalf("header at %d: %v", off, err)
+				}
+				if h.TrueCrypt || h.Version != headerVersion || h.SectorSize != SectorSize {
+					t.Fatalf("header at %d: %+v", off, h)
+				}
+			}
+			// Only the two headers change: the data area is identical.
+			if !bytes.Equal(conv[HeaderGroupSize:len(conv)-HeaderGroupSize], orig[HeaderGroupSize:len(orig)-HeaderGroupSize]) {
+				t.Fatal("data area changed")
+			}
+		})
+	}
+}
+
+func TestEncryptHeaderRefusesTrueCrypt(t *testing.T) {
+	h := &Header{TrueCrypt: true}
+	if _, err := EncryptHeader(h, make([]byte, xtsKeySize)); err == nil {
+		t.Fatal("EncryptHeader wrote a TrueCrypt header as VeraCrypt")
+	}
+}

@@ -25,6 +25,20 @@
 - A wrong password now hints that the volume may use the other kind of
   unlock.
 
+### TrueCrypt volumes
+
+- TrueCrypt 6.0 and later volumes with a RIPEMD-160 (TrueCrypt's default) or
+  SHA-512 header key now open with `mount -no-yubikey` or the app's
+  "Use VeraCrypt password" option. TrueCrypt has no PIM.
+- Adopting one with change-password converts it to the VeraCrypt format.
+  Only the two headers are rewritten. After that, TrueCrypt no longer opens it.
+- Whirlpool, cascades and volumes from TrueCrypt before 6.0 are still not
+  supported.
+- When macOS finds no filesystem to mount, the hint now covers existing
+  volumes too: NTFS mounts only with `-ro`, and a journaled HFS+ volume that
+  was not unmounted cleanly mounts only read-write, so its journal can be
+  replayed.
+
 ### Permissions
 
 - Input Monitoring is no longer requested at launch. ykVera asks for it the

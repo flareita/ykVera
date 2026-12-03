@@ -17,13 +17,14 @@ type PasswordFunc func(salt []byte) ([]byte, error)
 // Volume is an unlocked volume. ReadAt/WriteAt address the decrypted data area
 // (offset 0 = first byte of the filesystem); any alignment is accepted.
 type Volume struct {
-	f        *os.File
-	c        *xts.Cipher
-	cipher   Cipher
-	start    int64 // byte offset of the data area in the file
-	size     int64 // size of the data area
-	readOnly bool
-	mu       sync.RWMutex // serialises read-modify-write of partial sectors
+	f         *os.File
+	c         *xts.Cipher
+	cipher    Cipher
+	start     int64 // byte offset of the data area in the file
+	size      int64 // size of the data area
+	readOnly  bool
+	trueCrypt bool
+	mu        sync.RWMutex // serialises read-modify-write of partial sectors
 	// UsedBackup reports that the primary header failed and the backup header was used.
 	UsedBackup bool
 }
@@ -68,10 +69,8 @@ func Open(path string, pim int, readOnly bool, pass PasswordFunc) (*Volume, erro
 			f.Close()
 			return nil, err
 		}
-		key := HeaderKey(pw, salt, pim)
+		h, err := UnlockHeader(raw, pw, pim)
 		clear(pw)
-		h, err := DecryptHeader(raw, key)
-		clear(key)
 		tried[string(salt)] = err
 		if err != nil {
 			lastErr = err
@@ -99,7 +98,7 @@ func newVolume(f *os.File, h *Header, fileSize int64, readOnly bool) (*Volume, e
 	if err != nil {
 		return nil, err
 	}
-	return &Volume{f: f, c: c, cipher: h.Cipher, start: start, size: size, readOnly: readOnly}, nil
+	return &Volume{f: f, c: c, cipher: h.Cipher, start: start, size: size, readOnly: readOnly, trueCrypt: h.TrueCrypt}, nil
 }
 
 // Size is the size of the decrypted data area in bytes.
@@ -107,6 +106,10 @@ func (v *Volume) Size() int64 { return v.size }
 
 // Cipher is the cipher the volume is encrypted with.
 func (v *Volume) Cipher() Cipher { return v.cipher }
+
+// TrueCrypt reports that the volume has TrueCrypt headers. Its data can be
+// read and written as usual; Rekey converts the headers to VeraCrypt.
+func (v *Volume) TrueCrypt() bool { return v.trueCrypt }
 
 // ReadOnly reports whether the volume was opened read-only.
 func (v *Volume) ReadOnly() bool { return v.readOnly }
