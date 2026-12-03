@@ -55,6 +55,11 @@ final class AppModel: ObservableObject {
     }
     @Published var readonly = false
 
+    // Mount without the YubiKey: off every time the Mount sheet opens, and the
+    // typed VeraCrypt password is never shared with the YubiKey passphrase.
+    @Published var mountWithoutYubiKey = false
+    @Published var veraPassword = ""
+
     // Status
     @Published var status = "Ready."
     @Published var errorMessage: String?
@@ -63,10 +68,12 @@ final class AppModel: ObservableObject {
     @Published var progress: Double?
     @Published var volumes: [GuiVolume] = []
 
-    // Permissions
-    @Published var inputMonitoring = YubiKeyHID.inputMonitoringGranted()
+    // Permissions. Input Monitoring is only asked for when an action uses the
+    // YubiKey; needsInputMonitoring is set when one could not get it.
+    @Published var inputMonitoring = false
+    @Published var needsInputMonitoring = false
     @Published var needsNetworkVolumes = false
-    @Published var yubiKeyPresent = false
+    @Published var yubiKey: YubiKeyPresence = .notFound
 
     // Sheets
     @Published var showMount = false
@@ -90,6 +97,17 @@ final class AppModel: ObservableObject {
     @Published var changeNewPassphrase = ""
     @Published var changeConfirmPassphrase = ""
     @Published var changeNewPIM = ""
+    /// How the volume is unlocked now, and how it will be after the change.
+    @Published var changeCurrentUsesYubiKey = true {
+        // A VeraCrypt password has no passphrase to remove.
+        didSet { if !changeCurrentUsesYubiKey && changeMode == .remove { changeMode = .keep } }
+    }
+    @Published var changeCurrentPassword = ""
+    @Published var changeNewUsesYubiKey = true
+    @Published var changeNewPassword = ""
+    @Published var changeNewPasswordConfirm = ""
+    /// Required before a volume stops needing the YubiKey.
+    @Published var changeReleaseConfirmed = false
 
     private var runner: HelperRunner?
     private var refreshTask: Task<Void, Never>?
@@ -99,12 +117,27 @@ final class AppModel: ObservableObject {
     private var passphraseLastUsed = Date.distantPast
     private let passphraseLifetime: TimeInterval
     private let now: () -> Date
+    private let inputMonitoringGranted: () -> Bool
+    private let requestInputMonitoring: () -> Void
     private let logURL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Logs/ykVera.log")
 
-    init(passphraseLifetime: TimeInterval = 180, now: @escaping () -> Date = Date.init) {
+    /// A VeraCrypt password shorter than this gets the same warning VeraCrypt shows.
+    static let weakPasswordLength = 20
+    /// VeraCrypt's limit, in UTF-8 bytes.
+    static let maxPasswordBytes = 128
+
+    init(
+        passphraseLifetime: TimeInterval = 180,
+        now: @escaping () -> Date = Date.init,
+        inputMonitoringGranted: @escaping () -> Bool = YubiKeyHID.inputMonitoringGranted,
+        requestInputMonitoring: @escaping () -> Void = YubiKeyHID.requestInputMonitoring
+    ) {
         self.passphraseLifetime = passphraseLifetime
         self.now = now
+        self.inputMonitoringGranted = inputMonitoringGranted
+        self.requestInputMonitoring = requestInputMonitoring
+        self.inputMonitoring = inputMonitoringGranted()
     }
 
     var selectedVolumeIsMounted: Bool {
@@ -121,6 +154,36 @@ final class AppModel: ObservableObject {
         createPassphrase == createPassphraseConfirm
     }
 
+    /// Problems with the new VeraCrypt password of the Change password sheet,
+    /// shown under the field; nil when it is acceptable.
+    var changeNewPasswordProblem: String? {
+        guard !changeNewUsesYubiKey else { return nil }
+        if changeNewPassword.isEmpty { return "Enter the new VeraCrypt password." }
+        if changeNewPassword.utf8.count > Self.maxPasswordBytes {
+            return "VeraCrypt passwords are at most \(Self.maxPasswordBytes) bytes."
+        }
+        if changeNewPassword != changeNewPasswordConfirm { return "The new passwords do not match." }
+        return nil
+    }
+
+    var changeNewPasswordIsWeak: Bool {
+        !changeNewUsesYubiKey && !changeNewPassword.isEmpty &&
+            changeNewPassword.count < Self.weakPasswordLength
+    }
+
+    /// True when the change makes a YubiKey volume open with a password alone.
+    var changeReleasesYubiKey: Bool {
+        changeCurrentUsesYubiKey && !changeNewUsesYubiKey
+    }
+
+    var canChangePassword: Bool {
+        guard !busy, !volumePath.isEmpty, !selectedVolumeIsMounted else { return false }
+        if !changeCurrentUsesYubiKey && changeCurrentPassword.isEmpty { return false }
+        if changeNewPasswordProblem != nil { return false }
+        if changeReleasesYubiKey && !changeReleaseConfirmed { return false }
+        return true
+    }
+
     private func normalized(_ path: String) -> String {
         guard !path.isEmpty else { return "" }
         return URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath().path
@@ -129,11 +192,11 @@ final class AppModel: ObservableObject {
     // MARK: Permissions
 
     func onAppear() {
-        logToFile("launch build=\(BuildInfo.version) inputMonitoring=\(YubiKeyHID.inputMonitoringGranted())")
-        if !YubiKeyHID.inputMonitoringGranted() {
-            YubiKeyHID.requestInputMonitoring()
-        }
-        recheckPermissions()
+        // Input Monitoring is not requested at launch: only the first action
+        // that uses the YubiKey asks for it, so password-only use never sees
+        // the prompt.
+        inputMonitoring = inputMonitoringGranted()
+        logToFile("launch build=\(BuildInfo.version) inputMonitoring=\(inputMonitoring)")
         startAutoRefresh()
         refresh()
         installOpenObserver()
@@ -177,6 +240,7 @@ final class AppModel: ObservableObject {
         guard !url.hasDirectoryPath else { return }
         volumePath = url.path
         errorMessage = nil
+        resetMountWithoutYubiKey()
         showMount = true
         NSApplication.shared.activate(ignoringOtherApps: true)
     }
@@ -228,29 +292,48 @@ final class AppModel: ObservableObject {
     /// Runs on the same 2.5 s cadence as the volume list. The HID enumeration
     /// happens off the main thread so it cannot make the dashboard stutter.
     private func updateYubiKeyPresence() {
+        // Checking the permission is cheap and never prompts; keep the banner
+        // in step when it is granted in System Settings.
+        inputMonitoring = inputMonitoringGranted()
+        if inputMonitoring {
+            needsInputMonitoring = false
+        } else {
+            yubiKey = .noPermission
+            return
+        }
         guard !presenceCheckInFlight else { return }
         presenceCheckInFlight = true
         DispatchQueue.global(qos: .utility).async {
-            let present = YubiKeyHID.isPresent()
+            let presence = YubiKeyHID.presence()
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
-                self.yubiKeyPresent = present
+                self.yubiKey = presence
                 self.presenceCheckInFlight = false
             }
         }
     }
 
     func recheckPermissions() {
-        inputMonitoring = YubiKeyHID.inputMonitoringGranted()
+        inputMonitoring = inputMonitoringGranted()
+        if inputMonitoring {
+            needsInputMonitoring = false
+        }
         status = inputMonitoring ? "Input Monitoring granted." : "Input Monitoring not granted."
         logToFile("recheck inputMonitoring=\(inputMonitoring)")
     }
 
+    /// Called by every action that uses the YubiKey. The first call asks macOS
+    /// for Input Monitoring (the system prompt appears only once per app).
     @discardableResult
-    private func requireInputMonitoring() -> Bool {
-        inputMonitoring = YubiKeyHID.inputMonitoringGranted()
+    func requireInputMonitoring() -> Bool {
+        inputMonitoring = inputMonitoringGranted()
         guard inputMonitoring else {
-            status = "Input Monitoring is required for the YubiKey. Grant it in Settings, then Recheck."
+            requestInputMonitoring()
+            inputMonitoring = inputMonitoringGranted()
+            if inputMonitoring { return true }
+            needsInputMonitoring = true
+            status = "Input Monitoring is required for the YubiKey. Grant it in Settings, then restart ykVera."
+            errorMessage = status
             if !showMount && !showCreate && !showChange {
                 showPermissions = true
             }
@@ -260,13 +343,12 @@ final class AppModel: ObservableObject {
     }
 
     func openPermissions() {
-        inputMonitoring = YubiKeyHID.inputMonitoringGranted()
+        inputMonitoring = inputMonitoringGranted()
         showPermissions = true
     }
 
     func testPermissionsAndYubiKey() {
-        recheckPermissions()
-        guard inputMonitoring else { return }
+        guard requireInputMonitoring() else { return }
         testYubiKey()
     }
 
@@ -351,13 +433,21 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Input Monitoring is checked by mount(), once the user has chosen
+    /// between the YubiKey and a VeraCrypt password.
     func openMount() {
-        guard requireInputMonitoring() else { return }
         errorMessage = nil
+        resetMountWithoutYubiKey()
         if !passphrase.isEmpty {
             passphraseLastUsed = now()
         }
         showMount = true
+    }
+
+    /// The password-only option is never remembered between mounts.
+    func resetMountWithoutYubiKey() {
+        mountWithoutYubiKey = false
+        veraPassword = ""
     }
 
     func openCreate() {
@@ -390,35 +480,59 @@ final class AppModel: ObservableObject {
     // MARK: Actions
 
     func mount() {
-        guard requireInputMonitoring() else { return }
-        guard !volumePath.isEmpty else {
-            fail("Choose a volume first.")
-            return
-        }
-        guard !selectedVolumeIsMounted else {
-            fail("This volume is already mounted. Unmount it first.")
-            return
-        }
-        guard let pimValue = parsePIM() else { return }
-        if !passphrase.isEmpty {
+        guard mountWithoutYubiKey || requireInputMonitoring() else { return }
+        guard let request = mountRequest() else { return }
+        if !mountWithoutYubiKey && !passphrase.isEmpty {
             passphraseLastUsed = now()
         }
-        let request = GuiRequest(
-            action: "mount",
-            file: volumePath,
-            slot: slot,
-            pim: pimValue,
-            passphrase: optional(passphrase),
-            readonly: readonly ? true : nil
-        )
-        run(request) { [weak self] event in
+        let hint = mountWithoutYubiKey ? nil :
+            "If this is a stock VeraCrypt volume, tick “Use VeraCrypt password (no YubiKey)”."
+        run(request, badPasswordHint: hint) { [weak self] event in
             guard let self else { return }
             self.showMount = false
+            self.resetMountWithoutYubiKey()
             self.needsNetworkVolumes = false
             self.status = "Mounted."
             self.noteFormatUpdate(event)
             self.refresh()
         }
+    }
+
+    /// Builds the mount request, or reports why it cannot. Internal so the
+    /// model test can check that the YubiKey passphrase never travels as the
+    /// VeraCrypt password and vice versa.
+    func mountRequest() -> GuiRequest? {
+        guard !volumePath.isEmpty else {
+            fail("Choose a volume first.")
+            return nil
+        }
+        guard !selectedVolumeIsMounted else {
+            fail("This volume is already mounted. Unmount it first.")
+            return nil
+        }
+        guard let pimValue = parsePIM() else { return nil }
+        var request = GuiRequest(
+            action: "mount",
+            file: volumePath,
+            slot: slot,
+            pim: pimValue,
+            readonly: readonly ? true : nil
+        )
+        if mountWithoutYubiKey {
+            guard !veraPassword.isEmpty else {
+                fail("Enter the VeraCrypt password.")
+                return nil
+            }
+            guard veraPassword.utf8.count <= Self.maxPasswordBytes else {
+                fail("VeraCrypt passwords are at most \(Self.maxPasswordBytes) bytes.")
+                return nil
+            }
+            request.noYubiKey = true
+            request.password = veraPassword
+        } else {
+            request.passphrase = optional(passphrase)
+        }
+        return request
     }
 
     func refresh() {
@@ -468,19 +582,32 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Input Monitoring is checked by changePassword(): converting a stock
+    /// VeraCrypt volume, or between two typed passwords, may not need it.
     func openChangePassword() {
-        guard requireInputMonitoring() else { return }
         errorMessage = nil
         changeCurrentPassphrase = passphrase
         changeMode = .keep
         changeNewPassphrase = ""
         changeConfirmPassphrase = ""
         changeNewPIM = ""
+        changeCurrentUsesYubiKey = true
+        changeNewUsesYubiKey = true
+        clearChangePasswords()
         showChange = true
     }
 
+    /// Forgets the typed VeraCrypt passwords of the Change password sheet.
+    func clearChangePasswords() {
+        changeCurrentPassword = ""
+        changeNewPassword = ""
+        changeNewPasswordConfirm = ""
+        changeReleaseConfirmed = false
+    }
+
     func changePassword() {
-        guard requireInputMonitoring() else { return }
+        let usesYubiKey = changeCurrentUsesYubiKey || changeNewUsesYubiKey
+        guard !usesYubiKey || requireInputMonitoring() else { return }
         guard !volumePath.isEmpty else {
             fail("Choose a volume first.")
             return
@@ -500,49 +627,82 @@ final class AppModel: ObservableObject {
             newPIM = value
         }
 
-        var newPhrase: String?
-        var remove = false
-        switch changeMode {
-        case .keep:
-            break
-        case .setNew:
-            guard !changeNewPassphrase.isEmpty else {
-                fail("Enter the new passphrase.")
-                return
-            }
-            guard changeNewPassphrase == changeConfirmPassphrase else {
-                fail("The new passphrases do not match.")
-                return
-            }
-            newPhrase = changeNewPassphrase
-        case .remove:
-            remove = true
-        }
-
-        let request = GuiRequest(
+        var request = GuiRequest(
             action: "change-password",
             file: volumePath,
             slot: slot,
             pim: pimValue,
-            passphrase: optional(changeCurrentPassphrase),
-            newPassphrase: newPhrase,
-            removePassphrase: remove ? true : nil,
             newPIM: newPIM
         )
-        run(request) { [weak self] event in
-            guard let self else { return }
-            self.noteFormatUpdate(event)
-            switch self.changeMode {
+
+        if changeCurrentUsesYubiKey {
+            request.passphrase = optional(changeCurrentPassphrase)
+        } else {
+            guard !changeCurrentPassword.isEmpty else {
+                fail("Enter the current VeraCrypt password.")
+                return
+            }
+            request.noYubiKey = true
+            request.password = changeCurrentPassword
+        }
+
+        if changeNewUsesYubiKey {
+            switch changeMode {
             case .keep:
                 break
             case .setNew:
-                self.passphrase = self.changeNewPassphrase
+                guard !changeNewPassphrase.isEmpty else {
+                    fail("Enter the new passphrase.")
+                    return
+                }
+                guard changeNewPassphrase == changeConfirmPassphrase else {
+                    fail("The new passphrases do not match.")
+                    return
+                }
+                request.newPassphrase = changeNewPassphrase
             case .remove:
-                self.passphrase = ""
+                request.removePassphrase = true
             }
+        } else {
+            if let problem = changeNewPasswordProblem {
+                fail(problem)
+                return
+            }
+            guard !changeReleasesYubiKey || changeReleaseConfirmed else {
+                fail("Confirm that the volume will no longer need the YubiKey.")
+                return
+            }
+            request.newNoYubiKey = true
+            request.newPassword = changeNewPassword
+        }
+
+        let hint = changeCurrentUsesYubiKey
+            ? "If the volume still has a VeraCrypt password, choose “VeraCrypt password” as the current access."
+            : nil
+        let usedYubiKeyBefore = changeCurrentUsesYubiKey
+        let usedYubiKeyAfter = changeNewUsesYubiKey
+        let mode = changeMode
+        run(request, badPasswordHint: hint) { [weak self] event in
+            guard let self else { return }
+            self.noteFormatUpdate(event)
+            if usedYubiKeyAfter {
+                switch mode {
+                case .keep:
+                    // A volume adopted from a VeraCrypt password has no passphrase.
+                    if !usedYubiKeyBefore {
+                        self.passphrase = ""
+                    }
+                case .setNew:
+                    self.passphrase = self.changeNewPassphrase
+                case .remove:
+                    self.passphrase = ""
+                }
+            }
+            self.clearChangePasswords()
             self.showChange = false
             self.needsNetworkVolumes = false
-            self.status = "Password changed."
+            self.status = usedYubiKeyAfter ? "Password changed." :
+                "Password changed: the volume now opens with its VeraCrypt password, without the YubiKey."
             self.refresh()
         }
     }
@@ -552,6 +712,7 @@ final class AppModel: ObservableObject {
     private func run(
         _ request: GuiRequest,
         quiet: Bool = false,
+        badPasswordHint: String? = nil,
         completion: ((HelperEvent) -> Void)? = nil
     ) {
         guard !busy else { return }
@@ -601,7 +762,8 @@ final class AppModel: ObservableObject {
                     case .success(let event):
                         if event.ok == false {
                             if !quiet {
-                                self.fail(event.error ?? "Operation failed.")
+                                self.fail(Self.withBadPasswordHint(
+                                    event.error ?? "Operation failed.", hint: badPasswordHint))
                             }
                         } else {
                             if !quiet {
@@ -620,6 +782,13 @@ final class AppModel: ObservableObject {
                 }
             }
         )
+    }
+
+    /// Adds hint to a wrong-password error: the header did not decrypt, which
+    /// is also what happens when the volume uses the other kind of unlock.
+    nonisolated static func withBadPasswordHint(_ message: String, hint: String?) -> String {
+        guard let hint, message.contains("header did not decrypt") else { return message }
+        return message + " " + hint
     }
 
     /// The helper updates volumes of ykVera 1.0.x from password format v1 to
@@ -678,7 +847,10 @@ final class AppModel: ObservableObject {
         appendLog("error: \(message)")
         logToFile("error: \(message)")
         let lower = message.lowercased()
-        if lower.contains("network volumes") ||
+        if lower.contains("input monitoring") {
+            needsInputMonitoring = true
+            inputMonitoring = inputMonitoringGranted()
+        } else if lower.contains("network volumes") ||
             lower.contains("operation not permitted") ||
             lower.contains("not permitted") ||
             lower.contains("permission") ||

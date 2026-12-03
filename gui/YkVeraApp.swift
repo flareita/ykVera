@@ -3,7 +3,7 @@ import AppKit
 import UniformTypeIdentifiers
 
 enum BuildInfo {
-    static let version = "1.0.2"
+    static let version = "1.1.0"
 }
 
 enum Brand {
@@ -125,7 +125,7 @@ struct ContentView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
-            if !model.inputMonitoring || model.needsNetworkVolumes {
+            if model.needsInputMonitoring || model.needsNetworkVolumes {
                 permissionBanner
             }
             statusCard
@@ -215,12 +215,15 @@ struct ContentView: View {
                     .font(.system(size: 28, weight: .bold))
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(model.yubiKeyPresent ? Color.green : Color.red)
+                        .fill(yubiKeyColor)
                         .frame(width: 7, height: 7)
-                    Text(model.yubiKeyPresent ? "YubiKey found" : "YubiKey not found")
+                    Text(yubiKeyText)
                         .font(.system(size: 14))
                         .foregroundStyle(.secondary)
                 }
+                .help(model.yubiKey == .noPermission
+                      ? "ykVera asks for Input Monitoring the first time you use the YubiKey."
+                      : "")
             }
             Spacer()
             Text("Build \(BuildInfo.version)")
@@ -228,6 +231,22 @@ struct ContentView: View {
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var yubiKeyColor: Color {
+        switch model.yubiKey {
+        case .found: return .green
+        case .notFound: return .red
+        case .noPermission: return .gray
+        }
+    }
+
+    private var yubiKeyText: String {
+        switch model.yubiKey {
+        case .found: return "YubiKey found"
+        case .notFound: return "YubiKey not found"
+        case .noPermission: return "YubiKey: Input Monitoring not granted"
+        }
     }
 
     @ViewBuilder
@@ -251,9 +270,9 @@ struct ContentView: View {
                 .font(.system(size: 18))
                 .foregroundStyle(.orange)
             VStack(alignment: .leading, spacing: 2) {
-                Text(model.inputMonitoring
-                     ? "Network Volumes permission needed"
-                     : "Input Monitoring permission needed")
+                Text(model.needsInputMonitoring
+                     ? "Input Monitoring permission needed"
+                     : "Network Volumes permission needed")
                     .font(.system(size: 14, weight: .semibold))
                 Text("Open Permissions to fix it.")
                     .font(.system(size: 13))
@@ -290,12 +309,12 @@ struct ContentView: View {
     }
 
     private var statusColor: Color {
-        if !model.inputMonitoring || model.needsNetworkVolumes { return .orange }
+        if model.needsInputMonitoring || model.needsNetworkVolumes { return .orange }
         return statusIsError ? .red : .secondary
     }
 
     private var statusIcon: String {
-        if !model.inputMonitoring || model.needsNetworkVolumes { return "exclamationmark.triangle.fill" }
+        if model.needsInputMonitoring || model.needsNetworkVolumes { return "exclamationmark.triangle.fill" }
         return statusIsError ? "xmark.octagon.fill" : "info.circle"
     }
 
@@ -668,19 +687,34 @@ struct MountView: View {
                             Button("Choose…") { model.chooseVolume() }
                         }
                     }
-                    Picker("YubiKey slot", selection: $model.slot) {
-                        Text("Slot 1").tag(1)
-                        Text("Slot 2").tag(2)
+                    Toggle("Use VeraCrypt password (no YubiKey)", isOn: $model.mountWithoutYubiKey)
+                    if model.mountWithoutYubiKey {
+                        LabeledContent("VeraCrypt password") {
+                            PasswordField(text: $model.veraPassword)
+                        }
+                    } else {
+                        Picker("YubiKey slot", selection: $model.slot) {
+                            Text("Slot 1").tag(1)
+                            Text("Slot 2").tag(2)
+                        }
+                        .pickerStyle(.radioGroup)
+                        .horizontalRadioGroupLayout()
                     }
-                    .pickerStyle(.radioGroup)
-                    .horizontalRadioGroupLayout()
                     LabeledContent("PIM") {
                         TextField("", text: $model.pim).inputFieldBackground()
                     }
-                    LabeledContent("Passphrase (optional)") {
-                        SecureField("", text: $model.passphrase).inputFieldBackground()
+                    if !model.mountWithoutYubiKey {
+                        LabeledContent("Passphrase (optional)") {
+                            SecureField("", text: $model.passphrase).inputFieldBackground()
+                        }
                     }
                     Toggle("Read-only", isOn: $model.readonly)
+                } footer: {
+                    if model.mountWithoutYubiKey {
+                        Text("For stock VeraCrypt volumes, or to recover a ykVera volume with the password from “ykvera show-password”. The volume is not changed.")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 if model.needsNetworkVolumes {
                     Section {
@@ -706,12 +740,14 @@ struct MountView: View {
                     .buttonStyle(.borderedProminent)
                     .tint(.orange)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(model.busy || model.volumePath.isEmpty || model.selectedVolumeIsMounted)
+                    .disabled(model.busy || model.volumePath.isEmpty || model.selectedVolumeIsMounted ||
+                              (model.mountWithoutYubiKey && model.veraPassword.isEmpty))
             }
         }
         .font(.system(size: 15))
         .padding(20)
         .frame(width: 540)
+        .onDisappear { model.resetMountWithoutYubiKey() }
     }
 }
 
@@ -832,33 +868,78 @@ struct ChangePasswordView: View {
                             Button("Choose…") { model.chooseVolume() }
                         }
                     }
-                    Picker("YubiKey slot", selection: $model.slot) {
-                        Text("Slot 1").tag(1)
-                        Text("Slot 2").tag(2)
+                    if model.changeCurrentUsesYubiKey || model.changeNewUsesYubiKey {
+                        Picker("YubiKey slot", selection: $model.slot) {
+                            Text("Slot 1").tag(1)
+                            Text("Slot 2").tag(2)
+                        }
+                        .pickerStyle(.radioGroup)
+                        .horizontalRadioGroupLayout()
                     }
-                    .pickerStyle(.radioGroup)
-                    .horizontalRadioGroupLayout()
                     LabeledContent("PIM") {
                         TextField("", text: $model.pim).inputFieldBackground()
                     }
-                    LabeledContent("Current passphrase (if any)") {
-                        SecureField("", text: $model.changeCurrentPassphrase).inputFieldBackground()
-                    }
                 }
-                Section {
-                    Picker("New passphrase", selection: $model.changeMode) {
-                        ForEach(ChangeMode.allCases) { mode in
-                            Text(mode.title).tag(mode)
-                        }
+                Section("Current access") {
+                    Picker("Unlocked with", selection: $model.changeCurrentUsesYubiKey) {
+                        Text("YubiKey").tag(true)
+                        Text("VeraCrypt password").tag(false)
                     }
                     .pickerStyle(.radioGroup)
-                    .disabled(model.selectedVolumeIsMounted)
-                    if model.changeMode == .setNew {
-                        LabeledContent("New passphrase") {
-                            SecureField("", text: $model.changeNewPassphrase).inputFieldBackground()
+                    .horizontalRadioGroupLayout()
+                    if model.changeCurrentUsesYubiKey {
+                        LabeledContent("Current passphrase (if any)") {
+                            SecureField("", text: $model.changeCurrentPassphrase).inputFieldBackground()
                         }
-                        LabeledContent("Repeat new passphrase") {
-                            SecureField("", text: $model.changeConfirmPassphrase).inputFieldBackground()
+                    } else {
+                        LabeledContent("Current VeraCrypt password") {
+                            PasswordField(text: $model.changeCurrentPassword)
+                        }
+                    }
+                }
+                Section("New access") {
+                    Picker("Unlock with", selection: $model.changeNewUsesYubiKey) {
+                        Text("YubiKey").tag(true)
+                        Text("VeraCrypt password").tag(false)
+                    }
+                    .pickerStyle(.radioGroup)
+                    .horizontalRadioGroupLayout()
+                    .disabled(model.selectedVolumeIsMounted)
+                    if model.changeNewUsesYubiKey {
+                        Picker("New passphrase", selection: $model.changeMode) {
+                            ForEach(newPassphraseModes) { mode in
+                                Text(newPassphraseTitle(mode)).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.radioGroup)
+                        .disabled(model.selectedVolumeIsMounted)
+                        if model.changeMode == .setNew {
+                            LabeledContent("New passphrase") {
+                                SecureField("", text: $model.changeNewPassphrase).inputFieldBackground()
+                            }
+                            LabeledContent("Repeat new passphrase") {
+                                SecureField("", text: $model.changeConfirmPassphrase).inputFieldBackground()
+                            }
+                        }
+                    } else {
+                        LabeledContent("New VeraCrypt password") {
+                            PasswordField(text: $model.changeNewPassword)
+                        }
+                        LabeledContent("Repeat new password") {
+                            PasswordField(text: $model.changeNewPasswordConfirm)
+                        }
+                        if !model.changeNewPassword.isEmpty, let problem = model.changeNewPasswordProblem {
+                            Text(problem)
+                                .font(.system(size: 13))
+                                .foregroundStyle(.red)
+                        } else if model.changeNewPasswordIsWeak {
+                            Text("Shorter than \(AppModel.weakPasswordLength) characters: VeraCrypt considers this password weak.")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.orange)
+                        }
+                        if model.changeReleasesYubiKey {
+                            Toggle("I understand: the volume will no longer need the YubiKey. Anyone with this password can open it.",
+                                   isOn: $model.changeReleaseConfirmed)
                         }
                     }
                     LabeledContent("New PIM (empty = keep)") {
@@ -873,7 +954,7 @@ struct ChangePasswordView: View {
             }
             .formStyle(.grouped)
 
-            Text("The current passphrase is kept unless you choose Set new or Remove.")
+            Text(changeFootnote)
                 .font(.system(size: 14))
                 .foregroundStyle(.secondary)
 
@@ -893,12 +974,37 @@ struct ChangePasswordView: View {
                     .buttonStyle(.borderedProminent)
                     .tint(.orange)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(model.busy || model.volumePath.isEmpty || model.selectedVolumeIsMounted)
+                    .disabled(!model.canChangePassword)
             }
         }
         .font(.system(size: 15))
         .padding(20)
-        .frame(width: 580)
+        .frame(width: 620)
+        .onDisappear { model.clearChangePasswords() }
+    }
+
+    /// A volume adopted from a VeraCrypt password has no passphrase to keep
+    /// or remove: offer None (stored as .keep) or Set new.
+    private var newPassphraseModes: [ChangeMode] {
+        model.changeCurrentUsesYubiKey ? ChangeMode.allCases : [.keep, .setNew]
+    }
+
+    private func newPassphraseTitle(_ mode: ChangeMode) -> String {
+        if !model.changeCurrentUsesYubiKey && mode == .keep { return "None" }
+        return mode.title
+    }
+
+    private var changeFootnote: String {
+        switch (model.changeCurrentUsesYubiKey, model.changeNewUsesYubiKey) {
+        case (true, true):
+            return "The current passphrase is kept unless you choose Set new or Remove."
+        case (false, true):
+            return "Adopt: the volume will need the YubiKey, and its VeraCrypt password will no longer open it."
+        case (true, false):
+            return "Release: the volume will open with the VeraCrypt password alone, in ykVera or stock VeraCrypt."
+        case (false, false):
+            return "Changes the VeraCrypt password. The YubiKey is not used."
+        }
     }
 }
 
@@ -924,7 +1030,7 @@ struct PermissionsView: View {
                     }
                     Button("Test YubiKey slot 1") { model.testPermissionsAndYubiKey() }
                         .disabled(model.busy)
-                    Text("Needed to talk to the YubiKey over HID.")
+                    Text("Needed to talk to the YubiKey over HID. ykVera asks for it the first time you use the YubiKey; mounting with a VeraCrypt password does not need it.")
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
                 }

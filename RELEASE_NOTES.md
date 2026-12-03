@@ -1,5 +1,38 @@
 # Release notes
 
+## 1.1.0
+
+### Unlock without the YubiKey
+
+- **Mount** has a "Use VeraCrypt password (no YubiKey)" option, and the CLI
+  has `ykvera mount -no-yubikey`. It opens:
+  - stock VeraCrypt volumes, through the bundled FUSE-T, without macFUSE;
+  - a ykVera volume whose key is lost, using the password saved from
+    `ykvera show-password`.
+
+  The volume is never changed. The option is off every time the Mount sheet
+  opens, and the typed password is never mixed with the YubiKey passphrase.
+- **Change password** has a choice for the current and the new access:
+  YubiKey or VeraCrypt password.
+  - VeraCrypt password → YubiKey adopts an existing volume, as
+    `-old-password-stdin` already did from the CLI.
+  - YubiKey → VeraCrypt password releases a volume, so it no longer needs the
+    key. This needs an explicit confirmation, and passwords shorter than 20
+    characters get VeraCrypt's warning.
+  - The CLI has `change-password -no-yubikey` and `-new-no-yubikey`.
+    `-old-password-stdin` still works.
+- New volumes always use the YubiKey.
+- A wrong password now hints that the volume may use the other kind of
+  unlock.
+
+### Permissions
+
+- Input Monitoring is no longer requested at launch. ykVera asks for it the
+  first time an action uses the YubiKey, so mounting with a VeraCrypt
+  password never shows the prompt.
+- The dashboard shows "Input Monitoring not granted" instead of
+  "YubiKey not found" while the permission is missing.
+
 ## 1.0.2
 
 ### Security

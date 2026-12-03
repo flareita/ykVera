@@ -17,6 +17,8 @@ A small native macOS front end for ykvera. The app talks to the YubiKey over IOK
 - The shared passphrase stays only in memory and is forgotten after about 3 minutes without use.
 - Create defaults to exFAT, because a bare APFS container may not mount.
 - Slot 1 is the default, slot 2 can be selected.
+- Mount can use a typed VeraCrypt password instead of the YubiKey, for stock VeraCrypt volumes or recovery. The option is off every time the sheet opens, and the password is forgotten when the sheet closes.
+- Change password chooses the current and the new access: YubiKey or VeraCrypt password. Moving from the YubiKey to a password needs an explicit confirmation.
 - Volumes with a passphrase made by ykVera 1.0.0 or 1.0.1 are updated to the current password format the first time they are mounted read-write, without a question or an extra touch (see the [main README](../README.md#password-format)).
 - Errors, the permission state and password format updates are logged to `~/Library/Logs/ykVera.log`.
 
@@ -38,7 +40,7 @@ The DMG contains `ykVera.app` and an `Applications` link, ready for the usual dr
 
 macOS grants these per app and per user account. Restart ykVera after changing them.
 
-- **Input Monitoring**: needed to open the YubiKey's HID interface. The app asks at launch. If you denied it, use the buttons in the Permissions sheet.
+- **Input Monitoring**: needed to open the YubiKey's HID interface. The app asks the first time an action uses the YubiKey (Create, Mount with the YubiKey, Change password with the YubiKey, Test YubiKey), not at launch: mounting with a VeraCrypt password never needs it. Until it is granted, the dashboard shows "Input Monitoring not granted" instead of the YubiKey state. If you denied it, use the buttons in the Permissions sheet.
 - **Files and Folders → Network Volumes**: FUSE-T exposes the decrypted image as a network volume. There is no public API to request this permission, so macOS prompts on the first mount or create. The app shows a Settings button when the helper reports a permission error.
 - **Local Network**: only with FUSE-T's SMB backend.
 
@@ -53,6 +55,8 @@ Request:
 ```
 
 Actions: `mount`, `unmount`, `list`, `create`, `change-password`.
+
+Without the YubiKey, `mount` and `change-password` take `"no_yubikey":true` and the VeraCrypt password in `"password"`, instead of `slot` and `passphrase`. `change-password` takes `"new_no_yubikey":true` and `"new_password"` to set a VeraCrypt password as the new access. The helper then sends no `hid` event for that side. `create` refuses `no_yubikey`.
 
 Printing the password for stock VeraCrypt is deliberately not part of the GUI protocol. Use the CLI in a terminal, it requires an interactive terminal and a typed confirmation.
 

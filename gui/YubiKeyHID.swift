@@ -43,6 +43,14 @@ enum YubiKeyError: LocalizedError {
     }
 }
 
+/// What the dashboard indicator shows. More than one key counts as notFound,
+/// as for the operations themselves.
+enum YubiKeyPresence: Equatable {
+    case noPermission
+    case found
+    case notFound
+}
+
 /// The macOS side of the YubiKey OTP HMAC-SHA1 challenge-response protocol.
 /// This is a port of internal/yk/proto.go; the Go CLI keeps its own copy.
 final class YubiKeyHID {
@@ -77,7 +85,13 @@ final class YubiKeyHID {
 
     /// Lightweight presence check for the dashboard poll. It only enumerates
     /// the YubiKey's OTP HID interface; it does not open the device or send a
-    /// challenge, so it cannot trigger a touch request.
+    /// challenge, so it cannot trigger a touch request. It never asks for
+    /// Input Monitoring: without it the state is .noPermission.
+    static func presence() -> YubiKeyPresence {
+        guard inputMonitoringGranted() else { return .noPermission }
+        return isPresent() ? .found : .notFound
+    }
+
     static func isPresent() -> Bool {
         guard inputMonitoringGranted() else { return false }
 

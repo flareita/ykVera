@@ -60,7 +60,7 @@ hidapi is bundled through `github.com/sstallion/go-hid`, so there is nothing to 
 
 macOS grants these per user account and separately to each app:
 
-- **Input Monitoring**: needed to talk to the YubiKey over HID. Grant it to `ykVera.app`. The CLI-only command that prints the password for stock VeraCrypt needs it on the terminal instead: grant it to the terminal only while you use that command. Programs started from that terminal inherit it, including the ability to read the keyboard.
+- **Input Monitoring**: needed to talk to the YubiKey over HID. Grant it to `ykVera.app`; the app asks for it the first time an action uses the YubiKey. Mounting with a VeraCrypt password (`-no-yubikey`) does not need it. The CLI-only command that prints the password for stock VeraCrypt needs it on the terminal instead: grant it to the terminal only while you use that command. Programs started from that terminal inherit it, including the ability to read the keyboard.
 - **Files and Folders → Network Volumes**: needed by FUSE-T's NFS backend. Without it, `hdiutil` fails with "operation not permitted".
 - **Local Network**: only with the SMB backend.
 
@@ -96,7 +96,7 @@ Drag a `.hc`, `.tc` or `.vc` volume onto the open window, or choose ykVera in Fi
 
 Without a maintainer keychain, the build signs the app ad-hoc. That needs no keychain and no password, but:
 
-- The first time you use the app, macOS asks for Input Monitoring, and for Network Volumes when you create or mount a volume. Grant both in System Settings → Privacy & Security, then restart the app.
+- The first time you use the YubiKey, macOS asks for Input Monitoring, and for Network Volumes when you create or mount a volume. Grant both in System Settings → Privacy & Security, then restart the app.
 - Every rebuild changes the signature, so macOS asks for both permissions again.
 
 See [gui/README.md](gui/README.md) for the interface and the protocol. Maintainers who want the permissions to survive rebuilds read [For maintainers](#for-maintainers).
@@ -242,6 +242,7 @@ Flags shared by `create`, `mount` and `change-password`:
 - `-ro`: read-only.
 - `-mountpoint DIR` (default `/Volumes/<label>`).
 - `-f`: stay in the foreground, Ctrl-C unmounts.
+- `-no-yubikey`: unlock with a typed VeraCrypt password instead of the YubiKey (see [Opening a volume without the YubiKey](#opening-a-volume-without-the-yubikey)). It cannot be combined with `-slot` or `-passphrase`.
 
 `change-password`:
 
@@ -249,7 +250,9 @@ Flags shared by `create`, `mount` and `change-password`:
 - `-new-passphrase`: set a new passphrase (prompted twice).
 - `-no-new-passphrase`: remove the passphrase.
 - `-new-pim N`: new PIM (default: keep the current one).
-- `-old-password-stdin`: read the current password from stdin instead of the YubiKey. This is how you adopt an existing volume.
+- `-no-yubikey`: the current password is a typed VeraCrypt password, prompted, not the YubiKey. This is how you adopt an existing volume.
+- `-old-password-stdin`: like `-no-yubikey`, but read the current password from stdin.
+- `-new-no-yubikey`: set a typed VeraCrypt password (prompted twice) instead of the YubiKey. The volume no longer needs the key (see [Releasing a volume](#releasing-a-volume)).
 
 `unmount` takes `-force` to detach even when files are open. The background server logs to `$TMPDIR/ykvera-<uid>.log`.
 
@@ -281,13 +284,31 @@ ykvera 1.0.0 and 1.0.1 cannot open an updated volume: update ykvera on every Mac
 
 ## Adopting an existing volume
 
-`change-password -old-password-stdin` can also adopt a VeraCrypt volume that uses a supported cipher and KDF. The data is not touched: only the headers are re-encrypted, with a new salt and the YubiKey password.
+`change-password -no-yubikey` (or `-old-password-stdin`) can also adopt a VeraCrypt volume that uses a supported cipher and KDF. The data is not touched: only the headers are re-encrypted, with a new salt and the YubiKey password. In the app, choose **VeraCrypt password** as the current access and **YubiKey** as the new one.
 
 ```sh
+ykvera change-password -no-yubikey ~/old.hc          # prompts for the current password
 printf '%s\n' "$CURRENT_PASSWORD" | ykvera change-password -old-password-stdin ~/old.hc
 ```
 
 From then on, `ykvera mount ~/old.hc` unlocks it with the YubiKey. If the volume uses an unsupported cipher or KDF, adoption fails and the volume is left unchanged.
+
+## Releasing a volume
+
+`change-password -new-no-yubikey` does the opposite of adopting: the volume gets a typed VeraCrypt password, with a new salt, and no longer needs the YubiKey. Stock VeraCrypt and `ykvera mount -no-yubikey` open it. In the app, choose **VeraCrypt password** as the new access and confirm. Use a long password: anyone who has it can open the volume.
+
+```sh
+ykvera change-password -passphrase -new-no-yubikey ~/vault.hc   # -passphrase only if the volume has one
+```
+
+## Opening a volume without the YubiKey
+
+`ykvera mount -no-yubikey vol.hc` asks for a VeraCrypt password and never uses the YubiKey. In the app, tick **Use VeraCrypt password (no YubiKey)** in the Mount sheet; the option is off again the next time the sheet opens. The volume is not changed. Use it for:
+
+- stock VeraCrypt volumes: ykVera mounts them through the bundled FUSE-T, so macFUSE is not needed. Keyfiles are not supported;
+- recovery: if no YubiKey can be used, the password printed by `show-password` (below) opens the volume in ykVera too.
+
+Add `-pim N` if the volume has a PIM. A wrong password fails with a hint that the volume may need the YubiKey.
 
 ## Opening a volume with stock VeraCrypt
 
