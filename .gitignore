@@ -9,6 +9,9 @@
 # Local copy of FUSE-T's static library, headers and mount helper (license: see LICENSE.rtf there).
 /third_party/fuse-t/
 
+# Vendored VeraCrypt driver: Windows only, tracked on the ykVera-win branch.
+/third_party/veracrypt-driver/
+
 # Copy of FUSE-T's NFS server, embedded by internal/mount (copied by the build scripts).
 /internal/mount/bin/
 
