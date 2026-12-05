@@ -347,3 +347,35 @@ func TestUnmountDoesNotRetryOtherErrors(t *testing.T) {
 		t.Errorf("calls = %d, want 1", driver.unmountCalls)
 	}
 }
+
+// The bundled VeraCrypt 1.26 driver has no TrueCrypt mode: a TrueCrypt
+// volume opened with its password must be refused before the driver, with
+// the conversion as the way out. A VeraCrypt volume still reaches the driver.
+func TestMountRefusesTrueCryptVolume(t *testing.T) {
+	const password = "aaaaaaaaaaaa" // cryptsetup fixtures, see internal/vc/testdata
+	for _, tc := range []struct {
+		path      string
+		trueCrypt bool
+	}{
+		{"../vc/testdata/tc_5-ripemd160-xts-aes", true},
+		{"../vc/testdata/tc_4-ripemd160-xts-aes", true},
+		{"../vc/testdata/vc_1-sha512-xts-aes", false},
+	} {
+		t.Run(filepath.Base(tc.path), func(t *testing.T) {
+			driver := &fakeDriver{}
+			_, err := Mount(Options{Path: tc.path, Password: []byte(password), DriveNo: 5, ReadOnly: true, Driver: driver})
+			if tc.trueCrypt {
+				if !errors.Is(err, ErrTrueCrypt) {
+					t.Fatalf("err = %v, want ErrTrueCrypt", err)
+				}
+				if driver.mounted.Path != "" {
+					t.Fatal("the driver was asked to mount a TrueCrypt volume")
+				}
+				return
+			}
+			if err != nil || driver.mounted.Path != tc.path {
+				t.Fatalf("err = %v, driver path %q", err, driver.mounted.Path)
+			}
+		})
+	}
+}

@@ -30,6 +30,15 @@ Ported from the macOS 1.1.0 changes.
 - New volumes always use the YubiKey.
 - A rejected VeraCrypt password hints that the volume may need the YubiKey.
 
+### TrueCrypt volumes
+
+- Change password converts TrueCrypt 6.0+ volumes (RIPEMD-160 or SHA-512,
+  AES, Serpent or Twofish) to VeraCrypt while adopting or re-keying them. Only
+  the headers are rewritten; copy the file first.
+- Unlike on macOS, they cannot be mounted unconverted: the VeraCrypt 1.26
+  driver has no TrueCrypt mode. Mount recognises them and says how to convert
+  them instead of failing with a wrong-password error.
+
 ## 1.0.0-beta
 
 First public test release. Not yet tested on every Windows version: use test

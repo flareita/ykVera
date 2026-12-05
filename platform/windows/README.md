@@ -174,6 +174,15 @@ Password format v2:
   password, prompted twice, and no longer needs the YubiKey. Use a long
   password: anyone who has it can open the volume
 
+TrueCrypt volumes (TrueCrypt 6.0 and later, RIPEMD-160 or SHA-512 header key,
+AES, Serpent or Twofish) cannot be mounted directly: VeraCrypt 1.26 removed
+TrueCrypt mode, so the bundled driver no longer opens them. `mount
+-no-yubikey` recognises them and stops before the driver. Convert one first
+with `change-password -no-yubikey` (to the YubiKey) or `change-password
+-no-yubikey -new-no-yubikey` (to a VeraCrypt password): only the two headers
+are rewritten, in the VeraCrypt format, and the data is not touched. Copy the
+file first; after the conversion TrueCrypt no longer opens it.
+
 ## Not implemented yet
 
 - Create without elevation (`format.com` needs administrator rights)

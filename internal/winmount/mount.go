@@ -59,6 +59,9 @@ func Mount(opts Options) (Result, error) {
 	legacy := false
 	switch {
 	case len(opts.Password) > 0:
+		if err := refuseTrueCrypt(opts); err != nil {
+			return Result{}, err
+		}
 		password = append([]byte(nil), opts.Password...)
 	case opts.PasswordFunc != nil:
 		salt, err := ReadSalt(opts.Path)
@@ -149,6 +152,26 @@ func resolveFormat(opts Options, salt, current []byte) (password []byte, updated
 	}
 	clear(legacyPassword)
 	return current, true, false, nil
+}
+
+// ErrTrueCrypt is returned when a typed password opens a TrueCrypt volume.
+// VeraCrypt 1.26 dropped TrueCrypt mode, so the bundled driver cannot mount
+// it; ykvera can convert the headers to VeraCrypt first.
+var ErrTrueCrypt = errors.New("this is a TrueCrypt volume, which the VeraCrypt driver no longer mounts: convert it to VeraCrypt with Change password (CLI: ykvera-win change-password -no-yubikey), after copying the file")
+
+// refuseTrueCrypt opens the header in Go before the driver sees the password.
+// Any other outcome, including a wrong password, is left to the driver.
+func refuseTrueCrypt(opts Options) error {
+	vol, err := vc.Open(opts.Path, opts.PIM, true, constantPassword(opts.Password))
+	if err != nil {
+		return nil
+	}
+	trueCrypt := vol.TrueCrypt()
+	vol.Close()
+	if trueCrypt {
+		return ErrTrueCrypt
+	}
+	return nil
 }
 
 func constantPassword(password []byte) vc.PasswordFunc {
