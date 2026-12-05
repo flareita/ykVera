@@ -4,23 +4,23 @@ A small native macOS front end for ykvera. The app talks to the YubiKey over IOK
 
 ## Requirements
 
-- macOS. FUSE-T is bundled with the helper: it is linked statically and its mount program is installed under `~/.fuse-t` on first use. Create and mount need it, change password does not.
-- A YubiKey with an HMAC-SHA1 secret in slot 1 or 2.
+* macOS. FUSE-T is bundled with the helper: it is linked statically and its mount program is installed under `~/.fuse-t` on first use. Create and mount need it, change password does not.
+* A YubiKey with an HMAC-SHA1 secret in slot 1 or 2.
 
 ## What it does
 
-- A dashboard with the status, the mounted volumes, a log and one row of action buttons: **Create…**, **Mount**, **Change password…** and **Permissions…**.
-- The three operation buttons open sheets with their fields and close when they succeed. A small circular-arrow button next to **Quit** refreshes the mounted-volume list, the app also refreshes automatically.
-- Refreshes are silent and the log pane has a fixed height with internal scrolling, so new lines do not resize the window.
-- Drag a volume onto the window, or use Finder's **Open With**, to open the Mount sheet with the file path filled in.
-- Passphrases are typed into secure fields and are not written to disk. Create asks for the passphrase twice and has an eye button to reveal it; the Create button stays disabled until the two values match.
-- The shared passphrase stays only in memory and is forgotten after about 3 minutes without use.
-- Create defaults to exFAT, because a bare APFS container may not mount.
-- Slot 1 is the default, slot 2 can be selected.
-- Mount can use a typed VeraCrypt password instead of the YubiKey, for stock VeraCrypt volumes or recovery. The option is off every time the sheet opens, and the password is forgotten when the sheet closes.
-- Change password chooses the current and the new access: YubiKey or VeraCrypt password. Moving from the YubiKey to a password needs an explicit confirmation.
-- Volumes with a passphrase made by ykVera 1.0.0 or 1.0.1 are updated to the current password format the first time they are mounted read-write, without a question or an extra touch (see the [main README](../README.md#password-format)).
-- Errors, the permission state and password format updates are logged to `~/Library/Logs/ykVera.log`.
+* A dashboard with the status, the mounted volumes, a log and one row of action buttons: **Create…**, **Mount**, **Change password…** and **Permissions…**.
+* The three operation buttons open sheets with their fields and close when they succeed. A small circular-arrow button next to **Quit** refreshes the mounted-volume list, the app also refreshes automatically.
+* Refreshes are silent and the log pane has a fixed height with internal scrolling, so new lines do not resize the window.
+* Drag a volume onto the window, or use Finder's **Open With**, to open the Mount sheet with the file path filled in.
+* Passphrases are typed into secure fields and are not written to disk. Create asks for the passphrase twice and has an eye button to reveal it; the Create button stays disabled until the two values match.
+* The shared passphrase stays only in memory and is forgotten after about 3 minutes without use.
+* Create defaults to exFAT, because a bare APFS container may not mount.
+* Slot 1 is the default, slot 2 can be selected.
+* Mount can use a typed VeraCrypt password instead of the YubiKey, for stock VeraCrypt volumes, TrueCrypt 6.0+ volumes (RIPEMD-160 or SHA-512) or recovery. The option is off every time the sheet opens, and the password is forgotten when the sheet closes.
+* Change password chooses the current and the new access: YubiKey or VeraCrypt password. Moving from the YubiKey to a password needs an explicit confirmation.
+* Volumes with a passphrase made by ykVera 1.0.0 or 1.0.1 are updated to the current password format the first time they are mounted read-write, without a question or an extra touch (see the [main README](../README.md#password-format)).
+* Errors, the permission state and password format updates are logged to `~/Library/Logs/ykVera.log`.
 
 ## Build
 
@@ -32,17 +32,17 @@ open dist/ykVera.app
 
 The DMG contains `ykVera.app` and an `Applications` link, ready for the usual drag-to-Applications install.
 
-- Without a maintainer keychain, the app is signed ad-hoc: no keychain and no password are needed. macOS asks for Input Monitoring and Network Volumes again after every rebuild.
-- Maintainers keep a stable identity with `scripts/make-signing-cert.sh`. See the [main README](../README.md#for-maintainers).
-- Before signing, the build runs a regression test of the helper's JSON reader against a fake helper that emits many lines.
+* Without a maintainer keychain, the app is signed ad-hoc: no keychain and no password are needed. macOS asks for Input Monitoring and Network Volumes again after every rebuild.
+* Maintainers keep a stable identity with `scripts/make-signing-cert.sh`. See the [main README](../README.md#for-maintainers).
+* Before signing, the build runs a regression test of the helper's JSON reader against a fake helper that emits many lines.
 
 ## Permissions
 
 macOS grants these per app and per user account. Restart ykVera after changing them.
 
-- **Input Monitoring**: needed to open the YubiKey's HID interface. The app asks the first time an action uses the YubiKey (Create, Mount with the YubiKey, Change password with the YubiKey, Test YubiKey), not at launch: mounting with a VeraCrypt password never needs it. Until it is granted, the dashboard shows "Input Monitoring not granted" instead of the YubiKey state. If you denied it, use the buttons in the Permissions sheet.
-- **Files and Folders → Network Volumes**: FUSE-T exposes the decrypted image as a network volume. There is no public API to request this permission, so macOS prompts on the first mount or create. The app shows a Settings button when the helper reports a permission error.
-- **Local Network**: only with FUSE-T's SMB backend.
+* **Input Monitoring**: needed to open the YubiKey's HID interface. The app asks the first time an action uses the YubiKey (Create, Mount with the YubiKey, Change password with the YubiKey, Test YubiKey), not at launch: mounting with a VeraCrypt password never needs it. Until it is granted, the dashboard shows "Input Monitoring not granted" instead of the YubiKey state. If you denied it, use the buttons in the Permissions sheet.
+* **Files and Folders → Network Volumes**: FUSE-T exposes the decrypted image as a network volume. There is no public API to request this permission, so macOS prompts on the first mount or create. The app shows a Settings button when the helper reports a permission error.
+* **Local Network**: only with FUSE-T's SMB backend.
 
 ## JSON protocol
 
