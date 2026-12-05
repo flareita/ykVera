@@ -20,10 +20,45 @@ func closeModal(modal *ui.Modal) {
 	_ = modal.Hwnd().PostMessage(co.WM_CLOSE, 0, 0)
 }
 
+// comboBoxes sizes the drop-down lists of a dialog. windigo creates combo
+// boxes with a zero height, which leaves no room for the list: the closed
+// field shows the selected item, but opening it shows nothing. onCreated,
+// called once the controls exist, gives each box the height of its items plus
+// the closed field.
+type comboBoxes struct {
+	items []comboBoxItem
+}
+
+type comboBoxItem struct {
+	ctrl  *ui.ComboBox
+	width int
+}
+
+// add registers a combo box with the pixel width it was created with (the
+// value passed to ui.DpiX).
+func (c *comboBoxes) add(ctrl *ui.ComboBox, width int) *ui.ComboBox {
+	c.items = append(c.items, comboBoxItem{ctrl: ctrl, width: width})
+	return ctrl
+}
+
+func (c *comboBoxes) onCreated() {
+	for _, item := range c.items {
+		h := item.ctrl.Hwnd()
+		if h == 0 {
+			continue
+		}
+		rows := item.ctrl.ItemCount() + 1 // one row for the closed field
+		_ = h.SetWindowPos(win.HWND(0), win.POINT{},
+			win.SIZE{Cx: int32(item.width), Cy: int32(ui.DpiY(26 * rows))},
+			co.SWP_NOZORDER|co.SWP_NOMOVE)
+	}
+}
+
 // openMount shows the Mount dialog, with the volume path preset when initial
 // is not empty.
 func (a *app) openMount(initial string) {
 	s := a.theme.newSkin(colorWindow)
+	var combos comboBoxes
 	modal := ui.NewModal(a.wnd,
 		ui.OptsModal().
 			ClassBrush(a.theme.brush(colorWindow)).
@@ -39,8 +74,9 @@ func (a *app) openMount(initial string) {
 	choose := s.button(modal, buttonPlain, "Choose...", 440, 51, 80, 26, colorWindow)
 
 	ui.NewStatic(modal, ui.OptsStatic().Text("YubiKey slot").Position(ui.Dpi(20, 90)))
-	slot := ui.NewComboBox(modal,
-		ui.OptsComboBox().Texts("Slot 1", "Slot 2").Select(0).Position(ui.Dpi(120, 88)).Width(ui.DpiX(110)))
+	slot := combos.add(ui.NewComboBox(modal,
+		ui.OptsComboBox().Texts("Slot 1", "Slot 2").Select(0).Position(ui.Dpi(120, 88)).Width(ui.DpiX(110))),
+		ui.DpiX(110))
 	ui.NewStatic(modal, ui.OptsStatic().Text("PIM").Position(ui.Dpi(260, 90)))
 	pim := ui.NewEdit(modal,
 		ui.OptsEdit().Text("0").Position(ui.Dpi(300, 88)).Width(ui.DpiX(100)))
@@ -90,12 +126,13 @@ func (a *app) openMount(initial string) {
 			path.Text(), slotNo, pim.Text(), phrase.Text(), readonly.IsChecked(), noYubiKey.IsChecked())
 	})
 
-	s.attach(modal, nil)
+	s.attach(modal, combos.onCreated)
 	modal.ShowModal()
 }
 
 func (a *app) openCreate() {
 	s := a.theme.newSkin(colorWindow)
+	var combos comboBoxes
 	modal := ui.NewModal(a.wnd,
 		ui.OptsModal().
 			ClassBrush(a.theme.brush(colorWindow)).
@@ -116,22 +153,26 @@ func (a *app) openCreate() {
 	ui.NewStatic(modal, ui.OptsStatic().Text("Size").Position(ui.Dpi(20, 90)))
 	size := ui.NewEdit(modal,
 		ui.OptsEdit().Text("500").Position(ui.Dpi(70, 88)).Width(ui.DpiX(80)))
-	unit := ui.NewComboBox(modal,
-		ui.OptsComboBox().Texts("MB", "GB").Select(0).Position(ui.Dpi(160, 88)).Width(ui.DpiX(70)))
+	unit := combos.add(ui.NewComboBox(modal,
+		ui.OptsComboBox().Texts("MB", "GB").Select(0).Position(ui.Dpi(160, 88)).Width(ui.DpiX(70))),
+		ui.DpiX(70))
 	ui.NewStatic(modal, ui.OptsStatic().Text("PIM").Position(ui.Dpi(250, 90)))
 	pim := ui.NewEdit(modal,
 		ui.OptsEdit().Text("0").Position(ui.Dpi(290, 88)).Width(ui.DpiX(80)))
 
 	ui.NewStatic(modal, ui.OptsStatic().Text("YubiKey slot").Position(ui.Dpi(20, 125)))
-	slot := ui.NewComboBox(modal,
-		ui.OptsComboBox().Texts("Slot 1", "Slot 2").Select(0).Position(ui.Dpi(120, 123)).Width(ui.DpiX(110)))
+	slot := combos.add(ui.NewComboBox(modal,
+		ui.OptsComboBox().Texts("Slot 1", "Slot 2").Select(0).Position(ui.Dpi(120, 123)).Width(ui.DpiX(110))),
+		ui.DpiX(110))
 	ui.NewStatic(modal, ui.OptsStatic().Text("Filesystem").Position(ui.Dpi(260, 125)))
-	fs := ui.NewComboBox(modal,
-		ui.OptsComboBox().Texts("exFAT", "NTFS").Select(0).Position(ui.Dpi(340, 123)).Width(ui.DpiX(100)))
+	fs := combos.add(ui.NewComboBox(modal,
+		ui.OptsComboBox().Texts("exFAT", "NTFS").Select(0).Position(ui.Dpi(340, 123)).Width(ui.DpiX(100))),
+		ui.DpiX(100))
 
 	ui.NewStatic(modal, ui.OptsStatic().Text("Cipher").Position(ui.Dpi(20, 160)))
-	cipher := ui.NewComboBox(modal,
-		ui.OptsComboBox().Texts("AES", "Serpent", "Twofish").Select(0).Position(ui.Dpi(90, 158)).Width(ui.DpiX(100)))
+	cipher := combos.add(ui.NewComboBox(modal,
+		ui.OptsComboBox().Texts("AES", "Serpent", "Twofish").Select(0).Position(ui.Dpi(90, 158)).Width(ui.DpiX(100))),
+		ui.DpiX(100))
 	ui.NewStatic(modal, ui.OptsStatic().Text("Label").Position(ui.Dpi(210, 160)))
 	label := ui.NewEdit(modal,
 		ui.OptsEdit().Text("YKVERA").Position(ui.Dpi(260, 158)).Width(ui.DpiX(260)))
@@ -173,12 +214,13 @@ func (a *app) openCreate() {
 			label.Text(), quick.IsChecked(), noFormat.IsChecked(), phrase.Text(), confirm.Text())
 	})
 
-	s.attach(modal, nil)
+	s.attach(modal, combos.onCreated)
 	modal.ShowModal()
 }
 
 func (a *app) openChangePassword() {
 	s := a.theme.newSkin(colorWindow)
+	var combos comboBoxes
 	modal := ui.NewModal(a.wnd,
 		ui.OptsModal().
 			ClassBrush(a.theme.brush(colorWindow)).
@@ -194,15 +236,17 @@ func (a *app) openChangePassword() {
 	choose := s.button(modal, buttonPlain, "Choose...", 520, 51, 80, 26, colorWindow)
 
 	ui.NewStatic(modal, ui.OptsStatic().Text("YubiKey slot").Position(ui.Dpi(20, 90)))
-	slot := ui.NewComboBox(modal,
-		ui.OptsComboBox().Texts("Slot 1", "Slot 2").Select(0).Position(ui.Dpi(120, 88)).Width(ui.DpiX(110)))
+	slot := combos.add(ui.NewComboBox(modal,
+		ui.OptsComboBox().Texts("Slot 1", "Slot 2").Select(0).Position(ui.Dpi(120, 88)).Width(ui.DpiX(110))),
+		ui.DpiX(110))
 	ui.NewStatic(modal, ui.OptsStatic().Text("PIM").Position(ui.Dpi(260, 90)))
 	pim := ui.NewEdit(modal,
 		ui.OptsEdit().Text("0").Position(ui.Dpi(300, 88)).Width(ui.DpiX(80)))
 
 	ui.NewStatic(modal, ui.OptsStatic().Text("Current access").Position(ui.Dpi(20, 125)))
-	currentAccess := ui.NewComboBox(modal,
-		ui.OptsComboBox().Texts(accessYubiKey, accessPassword).Select(0).Position(ui.Dpi(220, 123)).Width(ui.DpiX(200)))
+	currentAccess := combos.add(ui.NewComboBox(modal,
+		ui.OptsComboBox().Texts(accessYubiKey, accessPassword).Select(0).Position(ui.Dpi(220, 123)).Width(ui.DpiX(200))),
+		ui.DpiX(200))
 	currentLabel := ui.NewStatic(modal, ui.OptsStatic().Text("Current passphrase (if any)").Position(ui.Dpi(20, 160)))
 	current := ui.NewEdit(modal,
 		ui.OptsEdit().Position(ui.Dpi(220, 158)).Width(ui.DpiX(316)).
@@ -210,11 +254,13 @@ func (a *app) openChangePassword() {
 	hideCurrent := revealButton(s, modal, current, 544, 157)
 
 	ui.NewStatic(modal, ui.OptsStatic().Text("New access").Position(ui.Dpi(20, 195)))
-	newAccess := ui.NewComboBox(modal,
-		ui.OptsComboBox().Texts(accessYubiKey, accessPassword).Select(0).Position(ui.Dpi(220, 193)).Width(ui.DpiX(200)))
+	newAccess := combos.add(ui.NewComboBox(modal,
+		ui.OptsComboBox().Texts(accessYubiKey, accessPassword).Select(0).Position(ui.Dpi(220, 193)).Width(ui.DpiX(200))),
+		ui.DpiX(200))
 	ui.NewStatic(modal, ui.OptsStatic().Text("New passphrase").Position(ui.Dpi(20, 230)))
-	mode := ui.NewComboBox(modal,
-		ui.OptsComboBox().Texts("Keep current", "Set new", "Remove").Select(0).Position(ui.Dpi(220, 228)).Width(ui.DpiX(200)))
+	mode := combos.add(ui.NewComboBox(modal,
+		ui.OptsComboBox().Texts("Keep current", "Set new", "Remove").Select(0).Position(ui.Dpi(220, 228)).Width(ui.DpiX(200))),
+		ui.DpiX(200))
 
 	newLabel := ui.NewStatic(modal, ui.OptsStatic().Text("New passphrase").Position(ui.Dpi(20, 265)))
 	newPhrase := ui.NewEdit(modal,
@@ -242,6 +288,58 @@ func (a *app) openChangePassword() {
 	updateSlot := func() {
 		slot.Hwnd().EnableWindow(currentAccess.SelectedIndex() == 0 || newAccess.SelectedIndex() == 0)
 	}
+
+	const adoptionHint = "Adopting a VeraCrypt password: the volume gets the YubiKey only. " +
+		"Choose \"Set new\" to add a passphrase; a passphrase typed with \"None\" is ignored."
+
+	// A volume adopted from a VeraCrypt password has no passphrase to keep or
+	// remove, so it offers None (YubiKey only) or Set new. Without this, "Keep
+	// current" looks like it keeps the passphrase in the field, but adoption
+	// drops it.
+	adopting := false
+	setModeItems := func(adopt bool) {
+		keepSetNew := mode.SelectedIndex() == 1
+		mode.DeleteAllItems()
+		if adopt {
+			mode.AddItem("None (YubiKey only)", "Set new")
+		} else {
+			mode.AddItem("Keep current", "Set new", "Remove")
+		}
+		if keepSetNew {
+			mode.SelectIndex(1)
+		} else {
+			mode.SelectIndex(0)
+		}
+		adopting = adopt
+	}
+
+	// The new passphrase fields are used only by a VeraCrypt password (New
+	// access) or by Set new. Otherwise they are disabled and cleared, so a
+	// typed passphrase cannot be mistaken for one that will be applied.
+	syncFields := func() {
+		plain := newAccess.SelectedIndex() == 1
+		mode.Hwnd().EnableWindow(!plain)
+		useFields := plain || mode.SelectedIndex() == 1
+		newPhrase.Hwnd().EnableWindow(useFields)
+		confirm.Hwnd().EnableWindow(useFields)
+		if !useFields {
+			newPhrase.SetText("")
+			confirm.SetText("")
+			hideNewPhrase()
+			hideConfirm()
+		}
+		switch {
+		case adopting && plain:
+			status.SetText("Changes the VeraCrypt password. The YubiKey is not used.")
+		case adopting:
+			status.SetText(adoptionHint)
+		case plain:
+			status.SetText("Release: the volume will open with the VeraCrypt password alone, in ykVera or stock VeraCrypt.")
+		default:
+			status.SetText("The current passphrase is kept unless you choose Set new or Remove.")
+		}
+	}
+
 	currentAccess.On().CbnSelChange(func() {
 		current.SetText("")
 		hideCurrent()
@@ -250,7 +348,9 @@ func (a *app) openChangePassword() {
 		} else {
 			currentLabel.SetTextAndResize("Current passphrase (if any)")
 		}
+		setModeItems(currentAccess.SelectedIndex() == 1)
 		updateSlot()
+		syncFields()
 	})
 	newAccess.On().CbnSelChange(func() {
 		newPhrase.SetText("")
@@ -258,7 +358,6 @@ func (a *app) openChangePassword() {
 		hideNewPhrase()
 		hideConfirm()
 		plain := newAccess.SelectedIndex() == 1
-		mode.Hwnd().EnableWindow(!plain)
 		if plain {
 			newLabel.SetTextAndResize("New VeraCrypt password")
 			confirmLabel.SetTextAndResize("Repeat new VeraCrypt password")
@@ -267,7 +366,10 @@ func (a *app) openChangePassword() {
 			confirmLabel.SetTextAndResize("Repeat new passphrase")
 		}
 		updateSlot()
+		syncFields()
 	})
+	mode.On().CbnSelChange(syncFields)
+	syncFields()
 
 	choose.On().BnClicked(func() {
 		if selected, err := openFileDialog(modal.Hwnd(), "Choose a VeraCrypt volume"); err != nil {
@@ -285,7 +387,7 @@ func (a *app) openChangePassword() {
 			newPhrase.Text(), confirm.Text(), newPIM.Text())
 	})
 
-	s.attach(modal, nil)
+	s.attach(modal, combos.onCreated)
 	modal.ShowModal()
 }
 

@@ -2,12 +2,12 @@
 
 `ykVera.iss` is an Inno Setup 6.3+ script. It installs:
 
-- `ykVera.exe`: native Win32 GUI
-- `ykvera-win.exe`: CLI
-- `driver\veracrypt.sys`, `License.txt`, `NOTICE`: pinned VeraCrypt driver
-- `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`, `Licenses\`: ykVera and
+* `ykVera.exe`: native Win32 GUI
+* `ykvera-win.exe`: CLI
+* `driver\veracrypt.sys`, `License.txt`, `NOTICE`: pinned VeraCrypt driver
+* `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`, `Licenses\`: ykVera and
   third-party licenses
-- desktop shortcut (optional)
+* desktop shortcut (optional)
 
 The installer runs elevated and then calls:
 
@@ -43,10 +43,10 @@ filesystem. When the repo is there, the script copies the inputs to
 
 Options:
 
-- `--arch x64|arm64|all`
-- `--no-vendor`: use the driver already in `third_party/veracrypt-driver`
-- `--skip-build`: use the existing `dist/windows-<arch>` payload
-- `--iscc PATH`: path to `ISCC.exe`
+* `--arch x64|arm64|all`
+* `--no-vendor`: use the driver already in `third_party/veracrypt-driver`
+* `--skip-build`: use the existing `dist/windows-<arch>` payload
+* `--iscc PATH`: path to `ISCC.exe`
 
 Manual build:
 

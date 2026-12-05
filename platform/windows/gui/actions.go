@@ -60,7 +60,7 @@ func (a *app) mountAction(
 			return
 		}
 	}
-	var mountedAt string
+	var mountedAt, macWarning string
 
 	a.startOperation(modal, status, cancel, primary, func(setStatus func(string)) error {
 		defer clear(phrase)
@@ -86,6 +86,7 @@ func (a *app) mountAction(
 			}
 			a.logf("opened %s with a VeraCrypt password, without the YubiKey", path)
 			mountedAt = result.DriveLetter
+			macWarning = macFilesystemWarning(result)
 			setStatus("Mounted at " + result.DriveLetter)
 			return nil
 		}
@@ -117,10 +118,16 @@ func (a *app) mountAction(
 			a.logf("warning: could not update %s from password format v1 to v2", path)
 		}
 		mountedAt = result.DriveLetter
+		macWarning = macFilesystemWarning(result)
 		setStatus("Mounted at " + result.DriveLetter)
 		return nil
 	}, func() {
 		a.logf("mounted %s at %s", path, mountedAt)
+		if macWarning != "" {
+			a.logf("warning: %s", macWarning)
+			a.setStatus(statusWarn, macWarning)
+			return
+		}
 		a.setStatus(statusOK, "Mounted "+filepath.Base(path)+" at "+mountedAt+".")
 	})
 }
@@ -220,11 +227,12 @@ func (a *app) createAction(
 
 		setStatus("Mounting new volume for format...")
 		result, err := winmount.Mount(winmount.Options{
-			Path:     path,
-			Password: captured,
-			PIM:      pim,
-			DriveNo:  -1, // first free letter; 0 would be A:
-			Driver:   driver,
+			Path:      path,
+			Password:  captured,
+			PIM:       pim,
+			DriveNo:   -1, // first free letter; 0 would be A:
+			Driver:    driver,
+			NewVolume: true,
 		})
 		if err != nil {
 			return err
@@ -559,4 +567,13 @@ func restartElevated() error {
 		return fmt.Errorf("restart as administrator: %w", err)
 	}
 	return nil
+}
+
+// macFilesystemWarning is the status text for a volume that was mounted
+// read-only because it holds a macOS filesystem, or "".
+func macFilesystemWarning(result winmount.Result) string {
+	if result.MacFilesystem == "" {
+		return ""
+	}
+	return winmount.MacFilesystemWarning(result.MacFilesystem, result.DriveLetter)
 }

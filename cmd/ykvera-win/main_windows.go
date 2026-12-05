@@ -199,7 +199,7 @@ func cmdMount(args []string) error {
 		if err != nil {
 			return winmount.NoYubiKeyHint(err)
 		}
-		fmt.Printf("Mounted %s at %s\n", abs, result.DriveLetter)
+		printMounted(abs, result)
 		return nil
 	}
 
@@ -223,8 +223,15 @@ func cmdMount(args []string) error {
 	} else if result.Legacy && !*readOnly {
 		fmt.Fprintf(os.Stderr, "warning: could not update %s from password format v1 to v2.\n", abs)
 	}
-	fmt.Printf("Mounted %s at %s\n", abs, result.DriveLetter)
+	printMounted(abs, result)
 	return nil
+}
+
+func printMounted(abs string, result winmount.Result) {
+	fmt.Printf("Mounted %s at %s\n", abs, result.DriveLetter)
+	if result.MacFilesystem != "" {
+		fmt.Fprintln(os.Stderr, "warning: "+winmount.MacFilesystemWarning(result.MacFilesystem, result.DriveLetter))
+	}
 }
 
 func cmdUnmount(args []string) error {

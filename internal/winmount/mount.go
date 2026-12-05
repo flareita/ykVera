@@ -33,6 +33,9 @@ type Options struct {
 	Label              string
 	UseBackupHeader    bool
 	Driver             Driver
+	// NewVolume skips the content checks: Create mounts a volume that holds
+	// only encrypted zeros, to format it.
+	NewVolume bool
 }
 
 // Result describes a successful mount.
@@ -42,6 +45,20 @@ type Result struct {
 	Mount       winioctl.MountResult
 	Updated     bool
 	Legacy      bool
+	// MacFilesystem names the macOS filesystem (HFS+ or APFS) found in
+	// the volume. Windows cannot read it, so the volume was mounted read-only.
+	MacFilesystem string
+	// ReadOnly reports how the volume was mounted; it can differ from
+	// Options.ReadOnly when MacFilesystem is set.
+	ReadOnly bool
+}
+
+// MacFilesystemWarning explains a volume mounted read-only because it holds a
+// macOS filesystem.
+func MacFilesystemWarning(fs, letter string) string {
+	return fmt.Sprintf("%s holds a macOS %s filesystem, which Windows cannot read: it was mounted read-only. "+
+		"If Windows offers to format %s, choose Cancel: formatting erases the volume. Open it on macOS instead.",
+		letter, fs, letter)
 }
 
 // Mount reads the salt, derives the password with PasswordFunc, selects a drive
@@ -59,9 +76,6 @@ func Mount(opts Options) (Result, error) {
 	legacy := false
 	switch {
 	case len(opts.Password) > 0:
-		if err := refuseTrueCrypt(opts); err != nil {
-			return Result{}, err
-		}
 		password = append([]byte(nil), opts.Password...)
 	case opts.PasswordFunc != nil:
 		salt, err := ReadSalt(opts.Path)
@@ -84,6 +98,19 @@ func Mount(opts Options) (Result, error) {
 	}
 	defer clear(password)
 
+	readOnly := opts.ReadOnly
+	macFS := ""
+	if !opts.NewVolume {
+		info := inspect(opts.Path, opts.PIM, password)
+		if info.trueCrypt {
+			return Result{}, ErrTrueCrypt
+		}
+		if info.macFS != "" {
+			macFS = info.macFS
+			readOnly = true
+		}
+	}
+
 	driveNo := opts.DriveNo
 	if driveNo < 0 {
 		var err error
@@ -98,7 +125,7 @@ func Mount(opts Options) (Result, error) {
 		Password:        password,
 		PIM:             opts.PIM,
 		DriveNo:         driveNo,
-		ReadOnly:        opts.ReadOnly,
+		ReadOnly:        readOnly,
 		Label:           opts.Label,
 		UseBackupHeader: opts.UseBackupHeader,
 	})
@@ -109,11 +136,13 @@ func Mount(opts Options) (Result, error) {
 	letter := string(rune('A'+driveNo)) + ":"
 	notifyDriveAdded(letter)
 	return Result{
-		DriveNo:     driveNo,
-		DriveLetter: letter,
-		Mount:       result,
-		Updated:     updated,
-		Legacy:      legacy,
+		DriveNo:       driveNo,
+		DriveLetter:   letter,
+		Mount:         result,
+		Updated:       updated,
+		Legacy:        legacy,
+		MacFilesystem: macFS,
+		ReadOnly:      readOnly,
 	}, nil
 }
 
@@ -159,19 +188,45 @@ func resolveFormat(opts Options, salt, current []byte) (password []byte, updated
 // it; ykvera can convert the headers to VeraCrypt first.
 var ErrTrueCrypt = errors.New("this is a TrueCrypt volume, which the VeraCrypt driver no longer mounts: convert it to VeraCrypt with Change password (CLI: ykvera-win change-password -no-yubikey), after copying the file")
 
-// refuseTrueCrypt opens the header in Go before the driver sees the password.
-// Any other outcome, including a wrong password, is left to the driver.
-func refuseTrueCrypt(opts Options) error {
-	vol, err := vc.Open(opts.Path, opts.PIM, true, constantPassword(opts.Password))
+// volumeInfo is what inspect learns before the driver mounts a volume.
+type volumeInfo struct {
+	trueCrypt bool
+	macFS     string
+}
+
+// inspect opens the volume read-only in Go, before the driver sees it. If Go
+// cannot open it (wrong password, or a format only the driver knows, such as
+// Whirlpool or Argon2), the driver decides as before.
+func inspect(path string, pim int, password []byte) volumeInfo {
+	vol, err := vc.Open(path, pim, true, constantPassword(password))
 	if err != nil {
-		return nil
+		return volumeInfo{}
 	}
-	trueCrypt := vol.TrueCrypt()
-	vol.Close()
-	if trueCrypt {
-		return ErrTrueCrypt
+	defer vol.Close()
+	info := volumeInfo{trueCrypt: vol.TrueCrypt()}
+	head := make([]byte, 4096)
+	if n, _ := vol.ReadAt(head, 0); n == len(head) {
+		info.macFS = MacFilesystem(head)
 	}
-	return nil
+	clear(head)
+	return info
+}
+
+// MacFilesystem recognises a macOS filesystem at the start of a raw volume,
+// as macOS creates them (no partition map): "HFS+" (also HFSX) or "APFS". It
+// returns "" for anything else. HFS+ is matched by its signature and version
+// at offset 1024, APFS by the container superblock magic in block 0.
+func MacFilesystem(head []byte) string {
+	if len(head) >= 1028 {
+		switch string(head[1024:1028]) {
+		case "H+\x00\x04", "HX\x00\x05":
+			return "HFS+"
+		}
+	}
+	if len(head) >= 36 && string(head[32:36]) == "NXSB" {
+		return "APFS"
+	}
+	return ""
 }
 
 func constantPassword(password []byte) vc.PasswordFunc {

@@ -379,3 +379,122 @@ func TestMountRefusesTrueCryptVolume(t *testing.T) {
 		})
 	}
 }
+
+// macVolume creates a VeraCrypt volume whose decrypted data starts with head.
+func macVolume(t *testing.T, password string, head []byte) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "mac.hc")
+	fn := constantPassword([]byte(password))
+	if err := vc.Create(path, vc.CreateOptions{Size: 2*vc.HeaderGroupSize + vc.MinDataSize, Quick: true}, fn); err != nil {
+		t.Fatal(err)
+	}
+	vol, err := vc.Open(path, 0, false, fn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer vol.Close()
+	if _, err := vol.WriteAt(head, 0); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func hfsPlusHead() []byte {
+	head := make([]byte, 4096)
+	copy(head[1024:], "H+\x00\x04")
+	return head
+}
+
+func apfsHead() []byte {
+	head := make([]byte, 4096)
+	copy(head[32:], "NXSB")
+	return head
+}
+
+func TestMacFilesystem(t *testing.T) {
+	hfsx := make([]byte, 4096)
+	copy(hfsx[1024:], "HX\x00\x05")
+	wrongVersion := make([]byte, 4096)
+	copy(wrongVersion[1024:], "H+\x00\x05")
+	exfat := make([]byte, 4096)
+	copy(exfat[3:], "EXFAT   ")
+	for _, tc := range []struct {
+		name string
+		head []byte
+		want string
+	}{
+		{"hfs+", hfsPlusHead(), "HFS+"},
+		{"hfsx", hfsx, "HFS+"},
+		{"apfs", apfsHead(), "APFS"},
+		{"hfs+ with a wrong version", wrongVersion, ""},
+		{"exfat", exfat, ""},
+		{"zeros", make([]byte, 4096), ""},
+		{"short", []byte("H+"), ""},
+	} {
+		if got := MacFilesystem(tc.head); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// Windows cannot read HFS+ or APFS and offers to format the disk: such a
+// volume is mounted read-only, whatever was asked.
+func TestMountMacFilesystemReadOnly(t *testing.T) {
+	const password = "correct horse battery staple"
+	for _, tc := range []struct {
+		name string
+		head []byte
+		want string
+	}{
+		{"hfs+", hfsPlusHead(), "HFS+"},
+		{"apfs", apfsHead(), "APFS"},
+		{"other", make([]byte, 4096), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := macVolume(t, password, tc.head)
+			driver := &fakeDriver{}
+			result, err := Mount(Options{Path: path, Password: []byte(password), DriveNo: 5, Driver: driver})
+			if err != nil {
+				t.Fatal(err)
+			}
+			mac := tc.want != ""
+			if result.MacFilesystem != tc.want || driver.mounted.ReadOnly != mac || result.ReadOnly != mac {
+				t.Fatalf("fs %q, driver read-only %v, result read-only %v", result.MacFilesystem, driver.mounted.ReadOnly, result.ReadOnly)
+			}
+		})
+	}
+}
+
+// The check also runs when the YubiKey derives the password.
+func TestMountMacFilesystemWithPasswordFunc(t *testing.T) {
+	const password = "derived password"
+	path := macVolume(t, password, hfsPlusHead())
+	driver := &fakeDriver{}
+	result, err := Mount(Options{
+		Path:         path,
+		PasswordFunc: func([]byte) ([]byte, error) { return []byte(password), nil },
+		DriveNo:      5,
+		Driver:       driver,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.MacFilesystem != "HFS+" || !driver.mounted.ReadOnly {
+		t.Fatalf("fs %q, read-only %v", result.MacFilesystem, driver.mounted.ReadOnly)
+	}
+}
+
+// Create mounts a fresh volume to format it: no content check, no forced
+// read-only.
+func TestMountNewVolumeSkipsChecks(t *testing.T) {
+	const password = "correct horse battery staple"
+	path := macVolume(t, password, hfsPlusHead())
+	driver := &fakeDriver{}
+	result, err := Mount(Options{Path: path, Password: []byte(password), DriveNo: 5, Driver: driver, NewVolume: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.MacFilesystem != "" || driver.mounted.ReadOnly {
+		t.Fatal("a new volume was inspected")
+	}
+}

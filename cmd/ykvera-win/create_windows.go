@@ -122,10 +122,11 @@ func cmdCreate(args []string) error {
 	defer driver.Close()
 
 	result, err := winmount.Mount(winmount.Options{
-		Path:     abs,
-		Password: captured,
-		PIM:      *pim,
-		Driver:   driver,
+		Path:      abs,
+		Password:  captured,
+		PIM:       *pim,
+		Driver:    driver,
+		NewVolume: true,
 	})
 	if err != nil {
 		return err
