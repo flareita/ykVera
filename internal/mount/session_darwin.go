@@ -162,7 +162,10 @@ func hdiutilHint(stderr string) string {
 	case strings.Contains(lower, "no mountable file system") ||
 		strings.Contains(lower, "nessun file system attivabile") ||
 		strings.Contains(lower, "no file system"):
-		return "\n\nhint: the decrypted image has no recognized filesystem. Create the volume with -fs exfat (or -fs hfs); APFS raw images need a partition map and may not mount."
+		return "\n\nhint: the volume unlocked, but macOS found no filesystem it can mount in it. " +
+			"An existing VeraCrypt or TrueCrypt volume may hold a filesystem macOS does not mount (such as ext4), or NTFS, which macOS mounts read-only: try -ro. " +
+			"A journaled HFS+ volume that was not unmounted cleanly mounts only read-write, so that macOS can replay its journal: try without -ro, on a copy of the file. " +
+			"New volumes: create them with -fs exfat (or -fs hfs); APFS raw images need a partition map and may not mount."
 	case strings.Contains(lower, "not permitted") ||
 		strings.Contains(lower, "permission") ||
 		strings.Contains(lower, "operazione non permessa") ||

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"errors"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -283,4 +284,76 @@ func TestGUIChangePasswordAdoptAndRelease(t *testing.T) {
 	if !plainOpens(path, "another long password", 1) {
 		t.Fatal("the new plain password does not open the volume")
 	}
+}
+
+// copyTrueCryptFixture copies a TrueCrypt test volume (password
+// "aaaaaaaaaaaa", RIPEMD-160, AES) to a temporary file.
+func copyTrueCryptFixture(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile("../../internal/vc/testdata/tc_5-ripemd160-xts-aes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "old.tc")
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// A TrueCrypt volume adopted directly with the YubiKey.
+func TestPasswdAdoptsTrueCrypt(t *testing.T) {
+	path := copyTrueCryptFixture(t)
+	stubYubiKey(t)
+	stubPassphrase(t, "aaaaaaaaaaaa")
+	if err := cmdPasswd([]string{"-no-yubikey", path}); err != nil {
+		t.Fatal(err)
+	}
+	assertOpensWith(t, path, 0, "")
+}
+
+// A TrueCrypt volume converted to a typed VeraCrypt password, then adopted
+// with the YubiKey using that password.
+func TestPasswdTrueCryptToPlainThenYubiKey(t *testing.T) {
+	path := copyTrueCryptFixture(t)
+	forbidYubiKey(t)
+	stubPassphrase(t, "aaaaaaaaaaaa", plainPassword, plainPassword)
+	if err := cmdPasswd([]string{"-no-yubikey", "-new-no-yubikey", path}); err != nil {
+		t.Fatal(err)
+	}
+	if !plainOpens(path, plainPassword, 0) {
+		t.Fatal("the new VeraCrypt password does not open the converted volume")
+	}
+
+	stubYubiKey(t)
+	stubPassphrase(t, plainPassword)
+	if err := cmdPasswd([]string{"-no-yubikey", path}); err != nil {
+		t.Fatal(err)
+	}
+	assertOpensWith(t, path, 0, "")
+}
+
+// The app's flow on a TrueCrypt volume: TrueCrypt password → typed VeraCrypt
+// password, then VeraCrypt password → YubiKey, both through the GUI protocol.
+func TestGUITrueCryptToPlainThenYubiKey(t *testing.T) {
+	path := copyTrueCryptFixture(t)
+	run := func(req guiRequest, answers []string) {
+		t.Helper()
+		var out bytes.Buffer
+		if err := runGUI(strings.NewReader(guiInput(t, req, answers)), &out); err != nil {
+			t.Fatal(err)
+		}
+		lines := guiLines(t, out.String())
+		if last := lines[len(lines)-1]; last["ok"] != true {
+			t.Fatalf("%s failed: %v", req.Action, lines)
+		}
+	}
+	run(guiRequest{Action: "change-password", File: path, Slot: 1, NoYubiKey: true, Password: "aaaaaaaaaaaa",
+		NewNoYubiKey: true, NewPassword: plainPassword}, nil)
+	if !plainOpens(path, plainPassword, 0) {
+		t.Fatal("the new VeraCrypt password does not open the converted volume")
+	}
+	resp := base64.StdEncoding.EncodeToString(constHIDResponse())
+	run(guiRequest{Action: "change-password", File: path, Slot: 1, NoYubiKey: true, Password: plainPassword}, []string{resp})
+	openConstVolume(t, path, "", 0)
 }

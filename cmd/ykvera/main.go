@@ -280,6 +280,9 @@ func askYubiKey(slot int, salt []byte) ([]byte, error) {
 	})
 }
 
+// trueCryptNote is printed when a TrueCrypt volume is mounted.
+const trueCryptNote = "note: this is a TrueCrypt volume; \"ykvera change-password -no-yubikey\" converts it to VeraCrypt (copy the file first)"
+
 // updatedMessage is logged after the headers of a v1 volume were rewritten.
 const updatedMessage = "Updated %s from password format v1 to v2.\n"
 
@@ -566,6 +569,9 @@ func mountVolume(args []string) (bool, error) {
 	defer clear(pw)
 	if vol.UsedBackup {
 		fmt.Fprintln(os.Stderr, "warning: primary header is damaged; opened with the backup header")
+	}
+	if vol.TrueCrypt() {
+		fmt.Fprintln(os.Stderr, trueCryptNote)
 	}
 
 	if *fg {

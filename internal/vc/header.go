@@ -1,10 +1,15 @@
 // Package vc implements the subset of the VeraCrypt volume format that ykvera
 // supports: normal (non-hidden, non-system) file-hosted volumes encrypted with
-// AES-256 or Twofish-256 in XTS mode, header key derived with PBKDF2-HMAC-SHA512.
+// AES-256, Serpent-256 or Twofish-256 in XTS mode, header key derived with
+// PBKDF2-HMAC-SHA512.
 //
 // The resulting volumes are standard VeraCrypt volumes and can be opened by
 // stock VeraCrypt (or `cryptsetup --type tcrypt --veracrypt`) with the same
 // password.
+//
+// TrueCrypt 6.x/7.x volumes with the same ciphers and a RIPEMD-160 or SHA-512
+// header key can be opened too. Rewriting their headers (Rekey) converts them
+// to the VeraCrypt format; the data area is the same in both formats.
 package vc
 
 import (
@@ -12,9 +17,11 @@ import (
 	"crypto/sha512"
 	"encoding/binary"
 	"errors"
+	"hash"
 	"hash/crc32"
 
 	"golang.org/x/crypto/pbkdf2"
+	"golang.org/x/crypto/ripemd160" //nolint:staticcheck // legacy hash, kept for TrueCrypt compatibility
 )
 
 const (
@@ -31,6 +38,11 @@ const (
 
 	headerVersion     = 5
 	minProgramVersion = 0x010b
+
+	// minTrueCryptVersion is the first TrueCrypt header version (TrueCrypt
+	// 6.0) with the header layout and the backup header used here. Before
+	// version 5 the sector size field is zero and means 512.
+	minTrueCryptVersion = 4
 
 	// Offsets into the 512-byte header (the encrypted part starts at SaltSize).
 	offMagic      = 64
@@ -49,12 +61,15 @@ const (
 	offMasterKey  = 256
 )
 
-var veraMagic = []byte("VERA")
+var (
+	veraMagic = []byte("VERA")
+	trueMagic = []byte("TRUE")
+)
 
 // ErrBadHeader means the header did not decrypt to a valid VeraCrypt header with this
 // password/PIM. That covers both a wrong password and a volume using a cipher or KDF
 // this tool does not implement.
-var ErrBadHeader = errors.New("vc: header did not decrypt (wrong YubiKey/passphrase/PIM, or volume is not AES/Twofish + SHA-512)")
+var ErrBadHeader = errors.New("vc: header did not decrypt (wrong YubiKey/passphrase/PIM, or volume is not AES/Serpent/Twofish + SHA-512, or TrueCrypt RIPEMD-160/SHA-512)")
 
 // Iterations returns the PBKDF2-SHA512 iteration count VeraCrypt uses for a
 // non-system volume with the given PIM (0 = default).
@@ -68,6 +83,81 @@ func Iterations(pim int) int {
 // HeaderKey derives the 64-byte XTS header key from the password and salt.
 func HeaderKey(password, salt []byte, pim int) []byte {
 	return pbkdf2.Key(password, salt, Iterations(pim), xtsKeySize, sha512.New)
+}
+
+// trueCryptKDFs are the TrueCrypt header key derivations ykvera accepts, in
+// the order they are tried. TrueCrypt has no PIM: the iteration counts are fixed.
+var trueCryptKDFs = []struct {
+	hash  func() hash.Hash
+	iters int
+}{
+	{ripemd160.New, 2000}, // TrueCrypt's default
+	{sha512.New, 1000},
+}
+
+// UnlockHeader derives the header key from password and decrypts raw. It
+// tries the VeraCrypt format first; with PIM 0 it then tries the TrueCrypt
+// formats, which have no PIM.
+func UnlockHeader(raw, password []byte, pim int) (*Header, error) {
+	if len(raw) < HeaderSize {
+		return nil, errors.New("vc: short header")
+	}
+	k := newHeaderKeys(password, Salt(raw), pim)
+	defer k.clear()
+	return k.unlock(raw)
+}
+
+// headerKeys derives the header keys of one salt and password lazily and
+// keeps them, so headers sharing a salt cost one key derivation per format.
+type headerKeys struct {
+	password, salt []byte
+	pim            int
+	keys           map[int][]byte // 0 = VeraCrypt, i = trueCryptKDFs[i-1]
+}
+
+func newHeaderKeys(password, salt []byte, pim int) *headerKeys {
+	return &headerKeys{
+		password: append([]byte(nil), password...),
+		salt:     append([]byte(nil), salt...),
+		pim:      pim,
+		keys:     map[int][]byte{},
+	}
+}
+
+func (k *headerKeys) key(i int) []byte {
+	if key, ok := k.keys[i]; ok {
+		return key
+	}
+	var key []byte
+	if i == 0 {
+		key = HeaderKey(k.password, k.salt, k.pim)
+	} else {
+		t := trueCryptKDFs[i-1]
+		key = pbkdf2.Key(k.password, k.salt, t.iters, xtsKeySize, t.hash)
+	}
+	k.keys[i] = key
+	return key
+}
+
+func (k *headerKeys) unlock(raw []byte) (*Header, error) {
+	h, err := decryptWithMagic(raw, k.key(0), veraMagic)
+	if err != ErrBadHeader || k.pim != 0 {
+		return h, err
+	}
+	for i := range trueCryptKDFs {
+		h, err = decryptWithMagic(raw, k.key(i+1), trueMagic)
+		if err != ErrBadHeader {
+			return h, err
+		}
+	}
+	return nil, ErrBadHeader
+}
+
+func (k *headerKeys) clear() {
+	clear(k.password)
+	for _, key := range k.keys {
+		clear(key)
+	}
 }
 
 // Header is the decrypted content of a volume header.
@@ -84,6 +174,9 @@ type Header struct {
 	MasterKey        [MasterKeyAreaSize]byte
 	// Cipher is not stored in the header: it is whichever cipher decrypts it.
 	Cipher Cipher
+	// TrueCrypt reports a TrueCrypt header ("TRUE" magic). EncryptHeader
+	// always writes a VeraCrypt header.
+	TrueCrypt bool
 }
 
 // Salt returns the plaintext salt of a raw (encrypted) header.
@@ -97,11 +190,15 @@ func Salt(raw []byte) []byte {
 // derived header key. Like VeraCrypt, it finds the cipher by trial: the header
 // does not say which one was used.
 func DecryptHeader(raw, headerKey []byte) (*Header, error) {
+	return decryptWithMagic(raw, headerKey, veraMagic)
+}
+
+func decryptWithMagic(raw, headerKey, magic []byte) (*Header, error) {
 	if len(raw) < HeaderSize {
 		return nil, errors.New("vc: short header")
 	}
 	for _, c := range Ciphers {
-		h, err := decryptHeader(raw, headerKey, c, veraMagic)
+		h, err := decryptHeader(raw, headerKey, c, magic)
 		if err != ErrBadHeader {
 			return h, err
 		}
@@ -141,12 +238,20 @@ func decryptHeader(raw, headerKey []byte, ciph Cipher, magic []byte) (*Header, e
 		Flags:            be.Uint32(plain[offFlags:]),
 		SectorSize:       be.Uint32(plain[offSectorSize:]),
 		Cipher:           ciph,
+		TrueCrypt:        bytes.Equal(magic, trueMagic),
 	}
 	copy(h.Salt[:], plain[:SaltSize])
 	copy(h.MasterKey[:], plain[offMasterKey:])
 
-	if h.Version < headerVersion {
-		return nil, errors.New("vc: header version too old (TrueCrypt-era volume)")
+	if h.TrueCrypt {
+		if h.Version < minTrueCryptVersion {
+			return nil, errors.New("vc: TrueCrypt volume older than TrueCrypt 6.0 is not supported")
+		}
+		if h.Version < headerVersion && h.SectorSize == 0 {
+			h.SectorSize = SectorSize
+		}
+	} else if h.Version < headerVersion {
+		return nil, errors.New("vc: header version too old")
 	}
 	if h.SectorSize != SectorSize {
 		return nil, errors.New("vc: only 512-byte sector volumes are supported")
@@ -160,8 +265,24 @@ func decryptHeader(raw, headerKey []byte, ciph Cipher, magic []byte) (*Header, e
 	return h, nil
 }
 
+// ToVeraCrypt turns a TrueCrypt header into the equivalent VeraCrypt header:
+// same master key, cipher and areas, current header version. The caller then
+// encrypts it with EncryptHeader and a VeraCrypt header key.
+func (h *Header) ToVeraCrypt() {
+	if !h.TrueCrypt {
+		return
+	}
+	h.TrueCrypt = false
+	h.Version = headerVersion
+	h.MinProgVer = minProgramVersion
+	h.SectorSize = SectorSize
+}
+
 // EncryptHeader serialises and encrypts h with an already derived header key.
 func EncryptHeader(h *Header, headerKey []byte) ([]byte, error) {
+	if h.TrueCrypt {
+		return nil, errors.New("vc: convert the TrueCrypt header with ToVeraCrypt before encrypting it")
+	}
 	c, err := h.Cipher.xts(headerKey)
 	if err != nil {
 		return nil, err

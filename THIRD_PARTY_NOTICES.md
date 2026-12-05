@@ -97,8 +97,10 @@ that file.
 
 ## Test fixtures
 
-`internal/vc/testdata/vc_1-sha512-xts-aes` and
-`internal/vc/testdata/tc_5-sha512-xts-twofish` come from the cryptsetup test
+`internal/vc/testdata/vc_1-sha512-xts-aes`,
+`internal/vc/testdata/tc_5-sha512-xts-twofish`,
+`internal/vc/testdata/tc_5-ripemd160-xts-aes` and
+`internal/vc/testdata/tc_4-ripemd160-xts-aes` come from the cryptsetup test
 suite (`tests/tcrypt-images.tar.xz`,
 <https://gitlab.com/cryptsetup/cryptsetup>). They are Copyright © the
 cryptsetup authors and licensed under GPL-2.0-or-later. Full text:
@@ -106,7 +108,7 @@ cryptsetup authors and licensed under GPL-2.0-or-later. Full text:
 
 These files are test data only. They are not compiled into, linked into, or
 shipped with the `ykvera` binary. The GPL-2.0-or-later terms apply only to
-those two test files, not to the rest of the project.
+those test files, not to the rest of the project.
 
 ## Trademarks
 
