@@ -286,7 +286,7 @@ ykvera 1.0.0 and 1.0.1 cannot open an updated volume: update ykvera on every Mac
 
 ## Adopting an existing volume
 
-`change-password -no-yubikey` (or `-old-password-stdin`) can also adopt a VeraCrypt volume that uses a supported cipher and KDF. The data is not touched: only the headers are re-encrypted, with a new salt and the YubiKey password. In the app, choose **VeraCrypt password** as the current access and **YubiKey** as the new one.
+`change-password -no-yubikey` (or `-old-password-stdin`) can also adopt a VeraCrypt volume that uses a supported cipher and KDF. The data is not touched: only the headers are re-encrypted, with a new salt and the YubiKey password. In the app, choose **VeraCrypt password** as the current access and **YubiKey** as the new one. The new passphrase then offers **None** and **Set new**: a passphrase typed while **None** is selected is ignored, so choose **Set new** if you want one.
 
 ```sh
 ykvera change-password -no-yubikey ~/old.hc          # prompts for the current password
