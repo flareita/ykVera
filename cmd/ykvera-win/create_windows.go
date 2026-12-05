@@ -30,7 +30,8 @@ func cmdCreate(args []string) error {
 	noFormat := fs.Bool("no-format", false, "create the container only")
 	slot := fs.Int("slot", 1, "YubiKey slot (1 or 2)")
 	pim := fs.Int("pim", 0, "VeraCrypt PIM")
-	passphrase := fs.Bool("passphrase", false, "ask for an additional passphrase")
+	var passphrase passphraseFlag
+	fs.Var(&passphrase, "passphrase", "add a passphrase (prompted twice; -passphrase=VALUE to pass it directly)")
 	driverPath := fs.String("driver", "", "path to veracrypt.sys")
 	noInstall := fs.Bool("no-install", false, "use the running driver")
 	fs.Parse(args)
@@ -67,25 +68,11 @@ func cmdCreate(args []string) error {
 		return fmt.Errorf("%s already exists", abs)
 	}
 
-	var phrase []byte
-	if *passphrase {
-		phrase, err = readSecret("Passphrase: ")
-		if err != nil {
-			return err
-		}
-		confirm, err := readSecret("Repeat passphrase: ")
-		if err != nil {
-			clear(phrase)
-			return err
-		}
-		if string(confirm) != string(phrase) {
-			clear(confirm)
-			clear(phrase)
-			return errors.New("passphrases do not match")
-		}
-		clear(confirm)
-		defer clear(phrase)
+	phrase, err := passphrase.read("Passphrase", true, readSecret)
+	if err != nil {
+		return err
 	}
+	defer clear(phrase)
 
 	var captured []byte
 	defer clear(captured)
@@ -160,7 +147,8 @@ func cmdChangePassword(args []string) error {
 	fs := flag.NewFlagSet("change-password", flag.ExitOnError)
 	slot := fs.Int("slot", 1, "YubiKey slot (1 or 2)")
 	pim := fs.Int("pim", 0, "current PIM")
-	passphrase := fs.Bool("passphrase", false, "ask for the current passphrase")
+	var passphrase passphraseFlag
+	fs.Var(&passphrase, "passphrase", "current passphrase (prompted; -passphrase=VALUE to pass it directly)")
 	newPassphrase := fs.Bool("new-passphrase", false, "set a new passphrase")
 	noNewPassphrase := fs.Bool("no-new-passphrase", false, "remove the passphrase")
 	newPIMFlag := fs.Int("new-pim", 0, "new PIM")
@@ -183,13 +171,13 @@ func cmdChangePassword(args []string) error {
 	if *newPassphrase && *noNewPassphrase {
 		return errors.New("-new-passphrase and -no-new-passphrase are mutually exclusive")
 	}
-	if *oldStdin && *passphrase {
+	if *oldStdin && passphrase.enabled() {
 		return errors.New("-old-password-stdin cannot be combined with -passphrase")
 	}
 	if *oldStdin && *noYubiKey {
 		return errors.New("-old-password-stdin and -no-yubikey are mutually exclusive")
 	}
-	if *noYubiKey && *passphrase {
+	if *noYubiKey && passphrase.enabled() {
 		return errors.New("-no-yubikey cannot be combined with -passphrase: type the whole VeraCrypt password instead")
 	}
 	if *newNoYubiKey && (*newPassphrase || *noNewPassphrase) {
@@ -234,11 +222,9 @@ func cmdChangePassword(args []string) error {
 		oldPhrase = password
 		oldFn = constantPassword(password)
 	} else {
-		if *passphrase {
-			oldPhrase, err = readSecret("Current passphrase: ")
-			if err != nil {
-				return err
-			}
+		oldPhrase, err = passphrase.read("Current passphrase", false, readSecret)
+		if err != nil {
+			return err
 		}
 		oldUnlocker = winmount.NewPassphraseUnlocker(*slot, oldPhrase, func() {
 			fmt.Fprintln(os.Stderr, "Touch your YubiKey.")

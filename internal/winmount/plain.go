@@ -70,3 +70,13 @@ func NoYubiKeyHint(err error) error {
 	}
 	return err
 }
+
+// YubiKeyHint adds hint to an error from an unlock with the YubiKey when the
+// header did not decrypt: the volume may still use a typed VeraCrypt password.
+// The GUI passes the step that would open it, as the macOS app does.
+func YubiKeyHint(err error, hint string) error {
+	if hint != "" && IsWrongPassword(err) {
+		return fmt.Errorf("%w. %s", err, hint)
+	}
+	return err
+}

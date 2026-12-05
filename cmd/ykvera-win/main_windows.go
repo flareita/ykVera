@@ -38,6 +38,7 @@ Mount flags:
   -slot N         YubiKey slot (default 1)
   -pim N          VeraCrypt PIM (default 0)
   -passphrase     ask for an additional passphrase
+                  (-passphrase=VALUE passes it directly)
   -no-yubikey     unlock with a typed VeraCrypt password instead of the
                   YubiKey: stock VeraCrypt volumes, or recovery with the
                   password from show-password. Not with -slot or -passphrase
@@ -56,7 +57,8 @@ Create flags:
   -no-format      create the container only
   -slot N         YubiKey slot (default 1)
   -pim N          VeraCrypt PIM (default 0)
-  -passphrase     ask for an additional passphrase
+  -passphrase     ask for an additional passphrase, twice
+                  (-passphrase=VALUE passes it directly)
   -driver PATH    path to the pinned veracrypt.sys
   -no-install     use the running driver
 
@@ -64,6 +66,7 @@ Change-password flags:
   -slot N                YubiKey slot (default 1)
   -pim N                 current PIM (default 0)
   -passphrase            ask for the current passphrase
+                         (-passphrase=VALUE passes it directly)
   -new-passphrase        set a new passphrase (prompted twice)
   -no-new-passphrase     remove the passphrase
   -new-pim N             new PIM (default: keep)
@@ -119,7 +122,8 @@ func cmdMount(args []string) error {
 	drive := fs.String("drive", "", "drive letter (default: first free)")
 	slot := fs.Int("slot", 1, "YubiKey slot (1 or 2)")
 	pim := fs.Int("pim", 0, "VeraCrypt PIM")
-	passphrase := fs.Bool("passphrase", false, "ask for an additional passphrase")
+	var passphrase passphraseFlag
+	fs.Var(&passphrase, "passphrase", "add a passphrase (prompted; -passphrase=VALUE to pass it directly)")
 	noYubiKey := fs.Bool("no-yubikey", false, "unlock with a typed VeraCrypt password instead of the YubiKey (stock VeraCrypt volumes, recovery)")
 	readOnly := fs.Bool("ro", false, "mount read-only")
 	label := fs.String("label", "", "volume label")
@@ -140,7 +144,7 @@ func cmdMount(args []string) error {
 		return fmt.Errorf("PIM must not be negative")
 	}
 	if *noYubiKey {
-		if *passphrase {
+		if passphrase.enabled() {
 			return errors.New("-no-yubikey cannot be combined with -passphrase: type the whole VeraCrypt password instead")
 		}
 		if flagGiven(fs, "slot") {
@@ -165,8 +169,8 @@ func cmdMount(args []string) error {
 			return err
 		}
 		defer clear(plain)
-	case *passphrase:
-		phrase, err = readSecret("Passphrase: ")
+	case passphrase.enabled():
+		phrase, err = passphrase.read("Passphrase", false, readSecret)
 		if err != nil {
 			return err
 		}

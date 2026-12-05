@@ -11,6 +11,7 @@ import (
 
 	"github.com/rodrigocfd/windigo/co"
 	"github.com/rodrigocfd/windigo/ui"
+	"github.com/rodrigocfd/windigo/win"
 )
 
 var modalStyle = co.WS_CAPTION | co.WS_BORDER | co.WS_CLIPCHILDREN | co.WS_VISIBLE
@@ -19,7 +20,9 @@ func closeModal(modal *ui.Modal) {
 	_ = modal.Hwnd().PostMessage(co.WM_CLOSE, 0, 0)
 }
 
-func (a *app) openMount() {
+// openMount shows the Mount dialog, with the volume path preset when initial
+// is not empty.
+func (a *app) openMount(initial string) {
 	s := a.theme.newSkin(colorWindow)
 	modal := ui.NewModal(a.wnd,
 		ui.OptsModal().
@@ -32,7 +35,7 @@ func (a *app) openMount() {
 	s.label(modal, "Mount volume", 20, 12, 400, 30, a.theme.fonts.sheet, colorText, colorWindow, co.SS_LEFT)
 	ui.NewStatic(modal, ui.OptsStatic().Text("File").Position(ui.Dpi(20, 55)))
 	path := ui.NewEdit(modal,
-		ui.OptsEdit().Position(ui.Dpi(80, 53)).Width(ui.DpiX(350)))
+		ui.OptsEdit().Text(initial).Position(ui.Dpi(80, 53)).Width(ui.DpiX(350)))
 	choose := s.button(modal, buttonPlain, "Choose...", 440, 51, 80, 26, colorWindow)
 
 	ui.NewStatic(modal, ui.OptsStatic().Text("YubiKey slot").Position(ui.Dpi(20, 90)))
@@ -44,8 +47,9 @@ func (a *app) openMount() {
 
 	phraseLabel := ui.NewStatic(modal, ui.OptsStatic().Text("Passphrase (optional)").Position(ui.Dpi(20, 125)))
 	phrase := ui.NewEdit(modal,
-		ui.OptsEdit().Position(ui.Dpi(160, 123)).Width(ui.DpiX(360)).
+		ui.OptsEdit().Position(ui.Dpi(160, 123)).Width(ui.DpiX(296)).
 			CtrlStyle(co.ES_PASSWORD|co.ES_AUTOHSCROLL))
+	hidePhrase := revealButton(s, modal, phrase, 464, 122)
 
 	readonly := ui.NewCheckBox(modal,
 		ui.OptsCheckBox().Text("Read-only").Position(ui.Dpi(20, 158)))
@@ -70,6 +74,7 @@ func (a *app) openMount() {
 		// The field holds either the YubiKey passphrase or the whole
 		// VeraCrypt password: never carry one over as the other.
 		phrase.SetText("")
+		hidePhrase()
 		plain := noYubiKey.IsChecked()
 		slot.Hwnd().EnableWindow(!plain)
 		if plain {
@@ -138,12 +143,14 @@ func (a *app) openCreate() {
 
 	ui.NewStatic(modal, ui.OptsStatic().Text("Passphrase (optional)").Position(ui.Dpi(20, 250)))
 	phrase := ui.NewEdit(modal,
-		ui.OptsEdit().Position(ui.Dpi(160, 248)).Width(ui.DpiX(440)).
+		ui.OptsEdit().Position(ui.Dpi(160, 248)).Width(ui.DpiX(376)).
 			CtrlStyle(co.ES_PASSWORD|co.ES_AUTOHSCROLL))
+	revealButton(s, modal, phrase, 544, 247)
 	ui.NewStatic(modal, ui.OptsStatic().Text("Repeat passphrase").Position(ui.Dpi(20, 282)))
 	confirm := ui.NewEdit(modal,
-		ui.OptsEdit().Position(ui.Dpi(160, 280)).Width(ui.DpiX(440)).
+		ui.OptsEdit().Position(ui.Dpi(160, 280)).Width(ui.DpiX(376)).
 			CtrlStyle(co.ES_PASSWORD|co.ES_AUTOHSCROLL))
+	revealButton(s, modal, confirm, 544, 279)
 
 	status := newReadOnlyBox(modal, 20, 315, 580, 60, true)
 	s.text(status, a.theme.fonts.body, colorText, colorCard)
@@ -198,8 +205,9 @@ func (a *app) openChangePassword() {
 		ui.OptsComboBox().Texts(accessYubiKey, accessPassword).Select(0).Position(ui.Dpi(220, 123)).Width(ui.DpiX(200)))
 	currentLabel := ui.NewStatic(modal, ui.OptsStatic().Text("Current passphrase (if any)").Position(ui.Dpi(20, 160)))
 	current := ui.NewEdit(modal,
-		ui.OptsEdit().Position(ui.Dpi(220, 158)).Width(ui.DpiX(380)).
+		ui.OptsEdit().Position(ui.Dpi(220, 158)).Width(ui.DpiX(316)).
 			CtrlStyle(co.ES_PASSWORD|co.ES_AUTOHSCROLL))
+	hideCurrent := revealButton(s, modal, current, 544, 157)
 
 	ui.NewStatic(modal, ui.OptsStatic().Text("New access").Position(ui.Dpi(20, 195)))
 	newAccess := ui.NewComboBox(modal,
@@ -210,12 +218,14 @@ func (a *app) openChangePassword() {
 
 	newLabel := ui.NewStatic(modal, ui.OptsStatic().Text("New passphrase").Position(ui.Dpi(20, 265)))
 	newPhrase := ui.NewEdit(modal,
-		ui.OptsEdit().Position(ui.Dpi(220, 263)).Width(ui.DpiX(380)).
+		ui.OptsEdit().Position(ui.Dpi(220, 263)).Width(ui.DpiX(316)).
 			CtrlStyle(co.ES_PASSWORD|co.ES_AUTOHSCROLL))
+	hideNewPhrase := revealButton(s, modal, newPhrase, 544, 262)
 	confirmLabel := ui.NewStatic(modal, ui.OptsStatic().Text("Repeat new passphrase").Position(ui.Dpi(20, 300)))
 	confirm := ui.NewEdit(modal,
-		ui.OptsEdit().Position(ui.Dpi(220, 298)).Width(ui.DpiX(380)).
+		ui.OptsEdit().Position(ui.Dpi(220, 298)).Width(ui.DpiX(316)).
 			CtrlStyle(co.ES_PASSWORD|co.ES_AUTOHSCROLL))
+	hideConfirm := revealButton(s, modal, confirm, 544, 297)
 
 	ui.NewStatic(modal, ui.OptsStatic().Text("New PIM (empty = keep)").Position(ui.Dpi(20, 335)))
 	newPIM := ui.NewEdit(modal,
@@ -234,6 +244,7 @@ func (a *app) openChangePassword() {
 	}
 	currentAccess.On().CbnSelChange(func() {
 		current.SetText("")
+		hideCurrent()
 		if currentAccess.SelectedIndex() == 1 {
 			currentLabel.SetTextAndResize("Current VeraCrypt password")
 		} else {
@@ -244,6 +255,8 @@ func (a *app) openChangePassword() {
 	newAccess.On().CbnSelChange(func() {
 		newPhrase.SetText("")
 		confirm.SetText("")
+		hideNewPhrase()
+		hideConfirm()
 		plain := newAccess.SelectedIndex() == 1
 		mode.Hwnd().EnableWindow(!plain)
 		if plain {
@@ -274,6 +287,37 @@ func (a *app) openChangePassword() {
 
 	s.attach(modal, nil)
 	modal.ShowModal()
+}
+
+// revealButton adds a Show/Hide button that reveals the text of a password
+// edit, like the eye button of the macOS app. The returned func hides the
+// text again; call it when the field changes meaning.
+func revealButton(s *skin, parent ui.Parent, edit *ui.Edit, x, y int) (hide func()) {
+	btn := s.button(parent, buttonPlain, "Show", x, y, 56, 24, colorWindow)
+	var mask uintptr // the edit's own password character, saved on reveal
+	set := func(show bool) {
+		hwnd := edit.Hwnd()
+		if show {
+			if mask == 0 {
+				mask, _ = hwnd.SendMessage(co.EM_GETPASSWORDCHAR, 0, 0)
+			}
+			hwnd.SendMessage(co.EM_SETPASSWORDCHAR, 0, 0)
+			btn.SetText("Hide")
+		} else {
+			if mask == 0 {
+				return // never revealed
+			}
+			hwnd.SendMessage(co.EM_SETPASSWORDCHAR, win.WPARAM(mask), 0)
+			btn.SetText("Show")
+		}
+		_ = hwnd.InvalidateRect(nil, true)
+		_ = btn.Hwnd().InvalidateRect(nil, true)
+	}
+	btn.On().BnClicked(func() {
+		shown, _ := edit.Hwnd().SendMessage(co.EM_GETPASSWORDCHAR, 0, 0)
+		set(shown != 0)
+	})
+	return func() { set(false) }
 }
 
 // Choices for the current and the new access in Change password.

@@ -21,6 +21,12 @@ import (
 	"ykvera/internal/yk"
 )
 
+// Hints added when the YubiKey did not open a volume, as in the macOS app.
+const (
+	hintMountPlain  = `If this is a stock VeraCrypt volume, tick "Use VeraCrypt password (no YubiKey)".`
+	hintChangePlain = `If the volume still has a VeraCrypt password, choose "VeraCrypt password" as the current access.`
+)
+
 func (a *app) mountAction(
 	modal *ui.Modal,
 	status *ui.Edit,
@@ -103,7 +109,7 @@ func (a *app) mountAction(
 			LegacyPasswordFunc: legacy,
 		})
 		if err != nil {
-			return err
+			return winmount.YubiKeyHint(err, hintMountPlain)
 		}
 		if result.Updated {
 			a.logf("updated %s from password format v1 to v2", path)
@@ -366,7 +372,7 @@ func (a *app) changeAction(
 				}
 			}
 			if err != nil {
-				return err
+				return winmount.YubiKeyHint(err, hintChangePlain)
 			}
 		}
 		switch {

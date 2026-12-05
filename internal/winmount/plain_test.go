@@ -81,3 +81,23 @@ func TestNoYubiKeyHint(t *testing.T) {
 		t.Fatal("nil error changed")
 	}
 }
+
+func TestYubiKeyHint(t *testing.T) {
+	const hint = "Tick the box."
+	for _, base := range []error{vc.ErrBadHeader, winioctl.ErrWrongPassword} {
+		err := YubiKeyHint(base, hint)
+		if !errors.Is(err, base) || !strings.HasSuffix(err.Error(), hint) {
+			t.Fatalf("hint for %v = %v", base, err)
+		}
+	}
+	if YubiKeyHint(vc.ErrBadHeader, "") != vc.ErrBadHeader {
+		t.Fatal("empty hint changed the error")
+	}
+	other := errors.New("disk on fire")
+	if YubiKeyHint(other, hint) != other {
+		t.Fatal("unrelated error changed")
+	}
+	if YubiKeyHint(nil, hint) != nil {
+		t.Fatal("nil error changed")
+	}
+}

@@ -21,7 +21,8 @@ func cmdShowPassword(args []string) error {
 	fs := flag.NewFlagSet("show-password", flag.ExitOnError)
 	slot := fs.Int("slot", 1, "YubiKey slot (1 or 2)")
 	pim := fs.Int("pim", 0, "VeraCrypt PIM")
-	passphrase := fs.Bool("passphrase", false, "ask for the current passphrase")
+	var passphrase passphraseFlag
+	fs.Var(&passphrase, "passphrase", "current passphrase (prompted; -passphrase=VALUE to pass it directly)")
 	fs.Parse(args)
 
 	pos := fs.Args()
@@ -47,14 +48,11 @@ func cmdShowPassword(args []string) error {
 		return err
 	}
 
-	var phrase []byte
-	if *passphrase {
-		phrase, err = readSecret("Passphrase: ")
-		if err != nil {
-			return err
-		}
-		defer clear(phrase)
+	phrase, err := passphrase.read("Passphrase", false, readSecret)
+	if err != nil {
+		return err
 	}
+	defer clear(phrase)
 
 	salt, err := winmount.ReadSalt(abs)
 	if err != nil {

@@ -27,6 +27,9 @@ const buildVersion = "1.1.0"
 const appIconID = 1
 
 func main() {
+	if path := volumeArg(); path != "" && forwardToRunningInstance(path) {
+		return
+	}
 	runtime.LockOSThread()
 	app := newApp()
 	app.wnd.RunAsMain()
@@ -94,6 +97,7 @@ func newApp() *app {
 	a.wnd = ui.NewMain(
 		ui.OptsMain().
 			Title("ykVera").
+			ClassName(mainClassName).
 			Center(true).
 			Size(ui.Dpi(winW, winH)).
 			ClassBrush(a.theme.brush(colorWindow)).
@@ -170,12 +174,14 @@ func (a *app) events() {
 		a.volumes.Hwnd().SendMessage(co.LVM_SETTEXTBKCOLOR, 0, win.LPARAM(colorCard))
 		a.updateVolumeControls()
 		a.addAboutToSystemMenu()
+		a.setupOpenVolume()
 		a.logf("ykVera for Windows, build %s", buildVersion)
 		a.refreshAsync(true)
 		go a.autoRefresh()
 	})
 
 	a.wnd.On().Wm(co.WM_SYSCOMMAND, a.handleSysCommand)
+	a.openVolumeEvents()
 	a.versionLbl.On().StnClicked(func() { a.openAbout() })
 
 	a.wnd.On().WmPaint(func() {
@@ -241,7 +247,7 @@ func (a *app) events() {
 	})
 
 	a.createBtn.On().BnClicked(func() { a.openCreate() })
-	a.mountBtn.On().BnClicked(func() { a.openMount() })
+	a.mountBtn.On().BnClicked(func() { a.openMount("") })
 	a.passwdBtn.On().BnClicked(func() { a.openChangePassword() })
 	a.permsBtn.On().BnClicked(func() { a.openPermissions() })
 	a.unmountBtn.On().BnClicked(func() { a.unmountSelected(false) })
@@ -389,7 +395,7 @@ func (a *app) updateVolumeControls() {
 	switch count {
 	case 0:
 		_ = a.volCount.Hwnd().SetWindowText("")
-		_ = a.volHint.Hwnd().SetWindowText("No volumes mounted. Use Mount... to open one.")
+		_ = a.volHint.Hwnd().SetWindowText("No volumes mounted. Use Mount... or drop a volume on this window.")
 	case 1:
 		_ = a.volCount.Hwnd().SetWindowText("1 volume")
 	default:

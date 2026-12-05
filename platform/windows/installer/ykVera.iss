@@ -46,6 +46,7 @@ WizardStyle=modern
 UninstallDisplayIcon={app}\ykVera.exe
 UninstallDisplayName={#AppName}
 LicenseFile=..\..\..\LICENSE
+ChangesAssociations=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -65,6 +66,21 @@ Source: "{#SourceDir}\licenses\*"; DestDir: "{app}\Licenses"; Flags: ignoreversi
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\ykVera.exe"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\ykVera.exe"; Tasks: desktopicon
+
+; "Open with" for VeraCrypt volumes, as the macOS app's Alternate handler:
+; ykVera is offered in Explorer's Open with menu, never made the default.
+[Registry]
+Root: HKLM; Subkey: "Software\Classes\ykVera.Volume"; ValueType: string; ValueName: ""; ValueData: "VeraCrypt volume"; Flags: uninsdeletekey
+Root: HKLM; Subkey: "Software\Classes\ykVera.Volume\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\ykVera.exe,0"
+Root: HKLM; Subkey: "Software\Classes\ykVera.Volume\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\ykVera.exe"" ""%1"""
+Root: HKLM; Subkey: "Software\Classes\Applications\ykVera.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "{#AppName}"; Flags: uninsdeletekey
+Root: HKLM; Subkey: "Software\Classes\Applications\ykVera.exe\SupportedTypes"; ValueType: string; ValueName: ".hc"; ValueData: ""
+Root: HKLM; Subkey: "Software\Classes\Applications\ykVera.exe\SupportedTypes"; ValueType: string; ValueName: ".tc"; ValueData: ""
+Root: HKLM; Subkey: "Software\Classes\Applications\ykVera.exe\SupportedTypes"; ValueType: string; ValueName: ".vc"; ValueData: ""
+Root: HKLM; Subkey: "Software\Classes\Applications\ykVera.exe\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\ykVera.exe"" ""%1"""
+Root: HKLM; Subkey: "Software\Classes\.hc\OpenWithProgids"; ValueType: none; ValueName: "ykVera.Volume"; Flags: uninsdeletevalue
+Root: HKLM; Subkey: "Software\Classes\.tc\OpenWithProgids"; ValueType: none; ValueName: "ykVera.Volume"; Flags: uninsdeletevalue
+Root: HKLM; Subkey: "Software\Classes\.vc\OpenWithProgids"; ValueType: none; ValueName: "ykVera.Volume"; Flags: uninsdeletevalue
 
 [UninstallRun]
 Filename: "{app}\ykvera-win.exe"; Parameters: "uninstall-driver"; RunOnceId: "RemoveYkVeraDriver"; Flags: runhidden waituntilterminated
