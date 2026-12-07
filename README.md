@@ -374,6 +374,8 @@ scripts/              build.py, build-app.py, fuset.py, vendor-fuse-t.sh, signin
 
 ## License
 
+ykvera is written by [flare](https://github.com/flareita).
+
 ykvera is licensed under the Apache License, Version 2.0, see `LICENSE` and `NOTICE`. Third-party components and the GPL-2.0 test fixtures are documented in `THIRD_PARTY_NOTICES.md`.
 
 VeraCrypt and TrueCrypt are trademarks of their respective owners. ykvera is not affiliated with, endorsed by, or sponsored by IDRIX, AM Crypto, or the VeraCrypt and TrueCrypt projects. "VeraCrypt" describes format compatibility only.

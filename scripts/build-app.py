@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 flare
+# SPDX-License-Identifier: Apache-2.0
+
 """Build ykVera.app: SwiftUI frontend plus the bundled Go helper.
 
     python3 scripts/build-app.py

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 flare
+# SPDX-License-Identifier: Apache-2.0
+
 """Build the Windows payload and the Inno Setup installer.
 
 Run on Windows:

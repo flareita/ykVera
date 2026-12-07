@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 flare
+# SPDX-License-Identifier: Apache-2.0
+
 """Vendor the pinned, signed VeraCrypt driver for ykVera on Windows.
 
 Downloads the official VeraCrypt MSI for the requested architecture, verifies

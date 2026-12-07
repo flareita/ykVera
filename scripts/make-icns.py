@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 flare
+# SPDX-License-Identifier: Apache-2.0
+
 """Assemble gui/AppIcon.icns from dist/AppIcon.iconset.
 
 macOS's iconutil can be unavailable or broken in restricted sessions, so this

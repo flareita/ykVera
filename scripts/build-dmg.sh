@@ -1,4 +1,7 @@
 #!/bin/bash
+# Copyright 2026 flare
+# SPDX-License-Identifier: Apache-2.0
+
 # Build a drag-to-Applications DMG from dist/ykVera.app.
 # Run python3 scripts/build-app.py first, so the app has the final signature.
 set -euo pipefail

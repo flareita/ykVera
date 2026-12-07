@@ -1,3 +1,6 @@
+// Copyright 2026 flare
+// SPDX-License-Identifier: Apache-2.0
+
 // Package vc implements the subset of the VeraCrypt volume format that ykvera
 // supports: normal (non-hidden, non-system) file-hosted volumes encrypted with
 // AES-256, Serpent-256 or Twofish-256 in XTS mode, header key derived with

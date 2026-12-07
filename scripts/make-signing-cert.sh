@@ -1,4 +1,7 @@
 #!/bin/bash
+# Copyright 2026 flare
+# SPDX-License-Identifier: Apache-2.0
+
 # Create the stable code-signing identity for ykVera. Run it once.
 #
 # Ad-hoc signatures change on every build, so macOS forgets Input Monitoring and

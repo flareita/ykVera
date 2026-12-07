@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 flare
+# SPDX-License-Identifier: Apache-2.0
+
 """Build the Windows GUI and CLI, and stage the pinned VeraCrypt driver.
 
     python3 scripts/build-windows.py --arch x64
