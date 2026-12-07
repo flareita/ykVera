@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright 2026 flare
+# SPDX-License-Identifier: Apache-2.0
+
 # Emits several NDJSON lines, like create/mount do, so HelperRunner's line
 # buffering is exercised. Used by scripts/build-app.py as a regression test.
 

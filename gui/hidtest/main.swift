@@ -1,3 +1,6 @@
+// Copyright 2026 flare
+// SPDX-License-Identifier: Apache-2.0
+
 import Foundation
 
 // Development harness for YubiKeyHID.swift. It is not part of the app bundle.

@@ -1,4 +1,7 @@
 #!/bin/bash
+# Copyright 2026 flare
+# SPDX-License-Identifier: Apache-2.0
+
 # Populate third_party/fuse-t from the official FUSE-T installer.
 #
 #   bash scripts/vendor-fuse-t.sh

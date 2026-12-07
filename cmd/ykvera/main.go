@@ -1,3 +1,6 @@
+// Copyright 2026 flare
+// SPDX-License-Identifier: Apache-2.0
+
 // Command ykvera creates and mounts VeraCrypt volumes unlocked with YubiKey
 // HMAC-SHA1 challenge-response instead of a typed password.
 package main

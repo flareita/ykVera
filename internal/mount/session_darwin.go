@@ -1,3 +1,7 @@
+// Copyright 2026 flare
+// SPDX-License-Identifier: Apache-2.0
+// The FUSE mount options follow VeraCrypt, see THIRD_PARTY_NOTICES.md.
+
 //go:build darwin
 
 package mount

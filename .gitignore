@@ -34,3 +34,15 @@ GEMINI.md
 .roo/
 .specstory/
 .history/
+
+# Windows build output.
+*.exe
+
+# Local Go toolchain downloads.
+/go*.tar.gz
+/scripts/go*.tar.gz
+
+# Editor and system leftovers.
+*.swp
+*~
+.DS_Store

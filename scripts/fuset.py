@@ -1,3 +1,6 @@
+# Copyright 2026 flare
+# SPDX-License-Identifier: Apache-2.0
+
 """Locate the vendored FUSE-T files and stage the embedded NFS server.
 
 ykvera does not use a system-wide FUSE-T: it links libfuse-t.a statically and

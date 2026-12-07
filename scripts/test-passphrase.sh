@@ -1,4 +1,7 @@
 #!/bin/bash
+# Copyright 2026 flare
+# SPDX-License-Identifier: Apache-2.0
+
 # Integration test for AppModel's in-memory passphrase timeout.
 set -euo pipefail
 

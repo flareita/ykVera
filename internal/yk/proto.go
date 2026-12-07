@@ -1,3 +1,7 @@
+// Copyright 2026 flare
+// SPDX-License-Identifier: Apache-2.0
+// Parts follow Yubico's ykpers (BSD-2-Clause), see THIRD_PARTY_NOTICES.md.
+
 // Package yk talks to the YubiKey OTP application to run HMAC-SHA1
 // challenge-response (the same mechanism KeePassXC uses), and turns the
 // response into a VeraCrypt password.
