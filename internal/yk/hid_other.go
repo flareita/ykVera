@@ -2,14 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Parts follow Yubico's ykpers (BSD-2-Clause), see THIRD_PARTY_NOTICES.md.
 
-//go:build !darwin && !windows
+//go:build !darwin && !windows && !linux
 
 package yk
 
 import "errors"
 
-// macOS and Windows are wired up for now. Linux would use hidraw (or the same
-// go-hid backend) with this same transport interface.
+// macOS, Windows and Linux have their own transports.
 
 type hidTransport struct{}
 

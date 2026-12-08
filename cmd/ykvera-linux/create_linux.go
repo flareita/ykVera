@@ -1,0 +1,382 @@
+// Copyright 2026 flare
+// SPDX-License-Identifier: Apache-2.0
+
+//go:build linux
+
+package main
+
+import (
+	"bufio"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"ykvera/internal/linuxmount"
+	"ykvera/internal/udisks"
+	"ykvera/internal/vc"
+	"ykvera/internal/winmount"
+)
+
+func cmdCreate(args []string) error {
+	fs := flag.NewFlagSet("create", flag.ExitOnError)
+	sizeText := fs.String("size", "", "volume size such as 500M or 20G")
+	cipherName := fs.String("cipher", "aes", "cipher: aes, serpent or twofish")
+	fsName := fs.String("fs", "exfat", "filesystem: exfat or ext4")
+	label := fs.String("label", "YKVERA", "volume label")
+	quick := fs.Bool("quick", false, "skip encrypted-zero fill")
+	noFormat := fs.Bool("no-format", false, "create the container only")
+	slot := fs.Int("slot", 1, "YubiKey slot (1 or 2)")
+	pim := fs.Int("pim", 0, "VeraCrypt PIM")
+	var passphrase passphraseFlag
+	fs.Var(&passphrase, "passphrase", "add a passphrase (prompted twice; -passphrase=VALUE to pass it directly)")
+	fs.Parse(args)
+
+	pos := fs.Args()
+	if len(pos) != 1 || *sizeText == "" {
+		fs.Usage()
+		return errors.New("need -size and exactly one FILE")
+	}
+	if *slot != 1 && *slot != 2 {
+		return fmt.Errorf("slot must be 1 or 2, got %d", *slot)
+	}
+	if err := validatePIM(*pim); err != nil {
+		return err
+	}
+	size, err := parseSize(*sizeText)
+	if err != nil {
+		return err
+	}
+	cipher, err := vc.ParseCipher(strings.ToLower(*cipherName))
+	if err != nil {
+		return err
+	}
+	filesystem := strings.ToLower(strings.TrimSpace(*fsName))
+	if filesystem != "exfat" && filesystem != "ext4" {
+		return fmt.Errorf("filesystem must be exfat or ext4")
+	}
+
+	abs, err := filepath.Abs(pos[0])
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(abs); err == nil {
+		return fmt.Errorf("%s already exists", abs)
+	}
+
+	phrase, err := passphrase.read("Passphrase", true, readSecret)
+	if err != nil {
+		return err
+	}
+	defer clear(phrase)
+
+	var captured []byte
+	defer clear(captured)
+
+	unlocker := winmount.NewPassphraseUnlocker(*slot, phrase, touchPrompt)
+	defer unlocker.Close()
+
+	pass := func(salt []byte) ([]byte, error) {
+		password, err := unlocker.V2(salt)
+		if err == nil {
+			captured = append([]byte(nil), password...)
+		}
+		return password, err
+	}
+
+	lastPct := -1
+	err = vc.Create(abs, vc.CreateOptions{
+		Size:   size,
+		PIM:    *pim,
+		Cipher: cipher,
+		Quick:  *quick,
+		Progress: func(done, total int64) {
+			pct := int(done * 100 / total)
+			if pct != lastPct {
+				lastPct = pct
+				fmt.Fprintf(os.Stderr, "\rWriting volume: %3d%%", pct)
+			}
+		},
+	}, pass)
+	if lastPct >= 0 {
+		fmt.Fprintln(os.Stderr)
+	}
+	if err != nil {
+		return err
+	}
+	if *noFormat {
+		fmt.Printf("Created %s (%s-XTS, no filesystem)\n", abs, cipher)
+		return nil
+	}
+
+	client, err := connect()
+	if err != nil {
+		return fmt.Errorf("%w\n%s was created without a filesystem", err, abs)
+	}
+	defer client.Close()
+
+	result, err := linuxmount.Mount(linuxmount.Options{
+		Path:      abs,
+		Password:  captured,
+		PIM:       *pim,
+		Backend:   client,
+		NoMount:   true,
+		NewVolume: true,
+	})
+	if err != nil {
+		return fmt.Errorf("%w\n%s was created without a filesystem", err, abs)
+	}
+
+	fmt.Fprintf(os.Stderr, "Formatting as %s...\n", filesystem)
+	ferr := client.Format(result.Cleartext, filesystem, udisks.FormatOptions{
+		Label:         *label,
+		TakeOwnership: filesystem == "ext4",
+	})
+	if err := linuxmount.Close(client, result); err != nil && ferr == nil {
+		return err
+	}
+	if ferr != nil {
+		return fmt.Errorf("%w%s", ferr, formatHint(filesystem, ferr))
+	}
+	fmt.Printf("Created %s (%s-XTS, %s)\n", abs, cipher, filesystem)
+	return nil
+}
+
+// formatHint names the package that provides mkfs for filesystem when udisks
+// could not run it.
+func formatHint(filesystem string, err error) string {
+	if filesystem == "exfat" && strings.Contains(strings.ToLower(err.Error()), "exfat") {
+		return "\nhint: install exfatprogs (mkfs.exfat), or create the volume with -fs ext4"
+	}
+	return ""
+}
+
+func cmdChangePassword(args []string) error {
+	fs := flag.NewFlagSet("change-password", flag.ExitOnError)
+	slot := fs.Int("slot", 1, "YubiKey slot (1 or 2)")
+	pim := fs.Int("pim", 0, "current PIM")
+	var passphrase passphraseFlag
+	fs.Var(&passphrase, "passphrase", "current passphrase (prompted; -passphrase=VALUE to pass it directly)")
+	newPassphrase := fs.Bool("new-passphrase", false, "set a new passphrase")
+	noNewPassphrase := fs.Bool("no-new-passphrase", false, "remove the passphrase")
+	newPIMFlag := fs.Int("new-pim", 0, "new PIM")
+	noYubiKey := fs.Bool("no-yubikey", false, "the current password is a typed VeraCrypt password, not the YubiKey (prompted; adopt an existing volume)")
+	oldStdin := fs.Bool("old-password-stdin", false, "like -no-yubikey, but read the current password from stdin")
+	newNoYubiKey := fs.Bool("new-no-yubikey", false, "set a typed VeraCrypt password instead of the YubiKey (prompted twice); the volume will no longer need the key")
+	fs.Parse(args)
+
+	pos := fs.Args()
+	if len(pos) != 1 {
+		fs.Usage()
+		return errors.New("need exactly one FILE")
+	}
+	if *slot != 1 && *slot != 2 {
+		return fmt.Errorf("slot must be 1 or 2, got %d", *slot)
+	}
+	if err := validatePIM(*pim); err != nil {
+		return err
+	}
+	if *newPassphrase && *noNewPassphrase {
+		return errors.New("-new-passphrase and -no-new-passphrase are mutually exclusive")
+	}
+	if *oldStdin && passphrase.enabled() {
+		return errors.New("-old-password-stdin cannot be combined with -passphrase")
+	}
+	if *oldStdin && *noYubiKey {
+		return errors.New("-old-password-stdin and -no-yubikey are mutually exclusive")
+	}
+	if *noYubiKey && passphrase.enabled() {
+		return errors.New("-no-yubikey cannot be combined with -passphrase: type the whole VeraCrypt password instead")
+	}
+	if *newNoYubiKey && (*newPassphrase || *noNewPassphrase) {
+		return errors.New("-new-no-yubikey cannot be combined with -new-passphrase or -no-new-passphrase")
+	}
+
+	newPIM := *pim
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "new-pim" {
+			newPIM = *newPIMFlag
+		}
+	})
+	if err := validatePIM(newPIM); err != nil {
+		return fmt.Errorf("new %w", err)
+	}
+
+	abs, err := filepath.Abs(pos[0])
+	if err != nil {
+		return err
+	}
+	if mounted, err := volumeMounted(abs); err != nil {
+		return err
+	} else if mounted {
+		return fmt.Errorf("%s is mounted, unmount it first", abs)
+	}
+
+	// The current password is read before the new one.
+	var oldPhrase []byte
+	var oldFn vc.PasswordFunc
+	var oldUnlocker *winmount.PassphraseUnlocker
+	oldPlain := *oldStdin || *noYubiKey
+	if oldPlain {
+		var password []byte
+		if *oldStdin {
+			password, err = readPasswordLine()
+		} else {
+			password, err = winmount.ReadPlainPassword("Current VeraCrypt password", false, readSecret)
+		}
+		if err != nil {
+			return err
+		}
+		oldPhrase = password
+		oldFn = constantPassword(password)
+	} else {
+		oldPhrase, err = passphrase.read("Current passphrase", false, readSecret)
+		if err != nil {
+			return err
+		}
+		oldUnlocker = winmount.NewPassphraseUnlocker(*slot, oldPhrase, touchPrompt)
+		defer oldUnlocker.Close()
+		oldFn = vc.PasswordFunc(oldUnlocker.V2)
+	}
+	defer clear(oldPhrase)
+
+	var newPhrase []byte
+	var newFn vc.PasswordFunc
+	switch {
+	case *newNoYubiKey:
+		pw, err := winmount.ReadPlainPassword("New VeraCrypt password", true, readSecret)
+		if err != nil {
+			return err
+		}
+		if len(pw) < winmount.WeakPasswordSize {
+			fmt.Fprintf(os.Stderr, "warning: the new password is shorter than %d characters; VeraCrypt considers such passwords weak\n", winmount.WeakPasswordSize)
+		}
+		defer clear(pw)
+		newFn = constantPassword(pw)
+	case *newPassphrase:
+		newPhrase, err = readSecret("New passphrase: ")
+		if err != nil {
+			return err
+		}
+		confirm, err := readSecret("Repeat new passphrase: ")
+		if err != nil {
+			clear(newPhrase)
+			return err
+		}
+		if string(confirm) != string(newPhrase) {
+			clear(confirm)
+			clear(newPhrase)
+			return errors.New("passphrases do not match")
+		}
+		clear(confirm)
+	case *noNewPassphrase:
+		newPhrase = nil
+	case oldPlain:
+		newPhrase = nil // adoption: switch to the YubiKey-only password
+	default:
+		newPhrase = append([]byte(nil), oldPhrase...)
+	}
+	defer clear(newPhrase)
+
+	if newFn == nil {
+		newUnlocker := winmount.NewPassphraseUnlocker(*slot, newPhrase, touchPrompt)
+		defer newUnlocker.Close()
+		newFn = vc.PasswordFunc(newUnlocker.V2)
+	}
+
+	rekey := func(fn vc.PasswordFunc) error {
+		err := vc.Rekey(abs, *pim, fn, newPIM, newFn)
+		if oldPlain {
+			err = linuxmount.NoYubiKeyHint(err)
+		}
+		return err
+	}
+	err = rekey(oldFn)
+	updated := false
+	if err != nil && oldUnlocker != nil && len(oldPhrase) > 0 && errors.Is(err, vc.ErrBadHeader) {
+		if legacyErr := rekey(vc.PasswordFunc(oldUnlocker.V1)); legacyErr == nil {
+			updated = true
+		} else {
+			return err
+		}
+	} else if err != nil {
+		return err
+	}
+	if updated {
+		fmt.Fprintf(os.Stderr, "Updated %s from password format v1 to v2.\n", abs)
+	}
+	fmt.Fprintln(os.Stderr, "Password changed: new salt generated, data untouched.")
+	switch {
+	case *newNoYubiKey && !oldPlain:
+		fmt.Fprintln(os.Stderr, "The volume no longer needs the YubiKey: the VeraCrypt password alone opens it.")
+	case !*newNoYubiKey && oldPlain:
+		fmt.Fprintln(os.Stderr, "The volume now needs the YubiKey; the old password no longer opens it.")
+	}
+	return nil
+}
+
+// volumeMounted reports whether the volume is open through udisks. Without
+// udisks nothing can be mounted by ykVera, so the answer is no.
+func volumeMounted(path string) (bool, error) {
+	client, err := udisks.Connect()
+	if err != nil {
+		return false, nil
+	}
+	defer client.Close()
+	_, err = linuxmount.Find(client, path)
+	return err == nil, nil
+}
+
+func readPasswordLine() ([]byte, error) {
+	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	line = strings.TrimSuffix(line, "\n")
+	line = strings.TrimSuffix(line, "\r")
+	if line == "" {
+		return nil, errors.New("no password on standard input")
+	}
+	if len(line) > vc.MaxPasswordSize {
+		return nil, fmt.Errorf("password is longer than %d bytes", vc.MaxPasswordSize)
+	}
+	return []byte(line), nil
+}
+
+func constantPassword(password []byte) vc.PasswordFunc {
+	return func([]byte) ([]byte, error) {
+		return append([]byte(nil), password...), nil
+	}
+}
+
+func validatePIM(pim int) error {
+	if pim < 0 || pim > vc.MaxPIM {
+		return fmt.Errorf("PIM must be between 0 and %d", vc.MaxPIM)
+	}
+	return nil
+}
+
+func parseSize(value string) (int64, error) {
+	mult := int64(1)
+	u := strings.ToUpper(strings.TrimSpace(value))
+	u = strings.TrimSuffix(u, "B")
+	switch {
+	case strings.HasSuffix(u, "K"):
+		mult, u = 1<<10, strings.TrimSuffix(u, "K")
+	case strings.HasSuffix(u, "M"):
+		mult, u = 1<<20, strings.TrimSuffix(u, "M")
+	case strings.HasSuffix(u, "G"):
+		mult, u = 1<<30, strings.TrimSuffix(u, "G")
+	case strings.HasSuffix(u, "T"):
+		mult, u = 1<<40, strings.TrimSuffix(u, "T")
+	}
+	n, err := strconv.ParseInt(u, 10, 64)
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("bad size %q", value)
+	}
+	return n * mult, nil
+}

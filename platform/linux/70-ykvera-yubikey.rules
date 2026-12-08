@@ -1,0 +1,15 @@
+# Copyright 2026 flare
+# SPDX-License-Identifier: Apache-2.0
+#
+# ykVera: let the user of the active local session use the YubiKey's HID
+# interfaces, including the OTP keyboard interface that HMAC-SHA1
+# challenge-response needs. Without it, /dev/hidrawN of that interface
+# belongs to root. systemd's uaccess tag grants access only while the user
+# sits at the machine, as for sound cards and webcams.
+#
+# Install:
+#   sudo install -m 644 70-ykvera-yubikey.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload && sudo udevadm trigger
+# then unplug and replug the YubiKey.
+
+ACTION=="add|change", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1050", TAG+="uaccess"
