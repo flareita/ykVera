@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=ykVera
+Comment=VeraCrypt volumes unlocked with a YubiKey
+Exec=ykVera %F
+Icon=it.flare.ykVera
+Terminal=false
+StartupNotify=true
+Categories=Utility;Security;
+Keywords=VeraCrypt;TrueCrypt;YubiKey;encryption;volume;
+MimeType=application/x-veracrypt-volume;

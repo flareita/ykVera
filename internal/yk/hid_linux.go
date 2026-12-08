@@ -39,6 +39,34 @@ or Yubico's 69-yubikey.rules) once:
   sudo udevadm control --reload && sudo udevadm trigger
 then unplug and replug the YubiKey.`
 
+// UdevRuleName and UdevRule are the rule in platform/linux, for installers and
+// the GUI's setup dialog (a test keeps the two copies equal).
+const UdevRuleName = "70-ykvera-yubikey.rules"
+
+const UdevRule = `# ykVera: let the user of the active local session use the YubiKey's HID
+# interfaces, including the OTP keyboard interface that HMAC-SHA1
+# challenge-response needs. Without it, /dev/hidrawN of that interface
+# belongs to root. systemd's uaccess tag grants access only while the user
+# sits at the machine, as for sound cards and webcams.
+ACTION=="add|change", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1050", TAG+="uaccess"
+`
+
+// ErrNoPermission is returned by Status when a YubiKey is connected but its
+// OTP interface cannot be opened: the udev rule is missing.
+var ErrNoPermission = errors.New("yk: no permission to open the YubiKey")
+
+// Status reports whether exactly one YubiKey OTP interface can be opened:
+// nil, ErrNoKey, ErrNoPermission or another error. It opens the device and
+// closes it again without talking to the key.
+func Status() error {
+	t, err := openOTP()
+	if err != nil {
+		return err
+	}
+	t.close()
+	return nil
+}
+
 // hidrawDevice is one /dev/hidrawN node.
 type hidrawDevice struct {
 	node      string // /dev/hidrawN
@@ -197,7 +225,7 @@ func openOTP() (*hidTransport, error) {
 // ykOpenError turns a permission failure into the udev setup instructions.
 func ykOpenError(node string, err error) error {
 	if errors.Is(err, unix.EACCES) || errors.Is(err, unix.EPERM) {
-		return fmt.Errorf("yk: no permission to open the YubiKey (%s).\n%s", node, UdevRuleHint)
+		return fmt.Errorf("%w (%s).\n%s", ErrNoPermission, node, UdevRuleHint)
 	}
 	return fmt.Errorf("yk: open YubiKey %s: %w", node, err)
 }

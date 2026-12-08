@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright 2026 flare. SPDX-License-Identifier: Apache-2.0 -->
+<!-- VeraCrypt and TrueCrypt file containers, so the file manager offers
+     ykVera under "Open With". The files have no signature: only the name. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-veracrypt-volume">
+    <comment>VeraCrypt volume</comment>
+    <generic-icon name="drive-harddisk"/>
+    <glob pattern="*.hc"/>
+    <glob pattern="*.vc"/>
+    <glob pattern="*.tc"/>
+  </mime-type>
+</mime-info>

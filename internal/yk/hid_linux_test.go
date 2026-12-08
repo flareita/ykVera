@@ -8,6 +8,7 @@ package yk
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -91,5 +92,24 @@ func TestFeatureIoctlNumbers(t *testing.T) {
 	}
 	if got := hidiocFeature(hidiocSFeatureNr, 9); got != 0xc0094806 {
 		t.Fatalf("HIDIOCSFEATURE(9) = %#x", got)
+	}
+}
+
+// The rule shipped in platform/linux and the copy in UdevRule must not drift.
+func TestUdevRuleMatchesShippedFile(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "platform", "linux", UdevRuleName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ruleLine := func(s string) string {
+		for _, line := range strings.Split(s, "\n") {
+			if strings.HasPrefix(line, "ACTION==") {
+				return line
+			}
+		}
+		return ""
+	}
+	if got, want := ruleLine(UdevRule), ruleLine(string(b)); got == "" || got != want {
+		t.Fatalf("UdevRule rule line %q, shipped file %q", got, want)
 	}
 }

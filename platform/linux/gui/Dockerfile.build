@@ -1,0 +1,12 @@
+# Copyright 2026 flare
+# SPDX-License-Identifier: Apache-2.0
+#
+# Build environment for the GTK4 + libadwaita GUI (cgo). The Go toolchain and
+# the module cache are mounted from the host by scripts/build-linux.py.
+# Debian 13 ships GTK 4.18 and libadwaita 1.7; the binary needs libadwaita 1.5
+# and GTK 4.12 or newer at run time (Ubuntu 24.04, Debian 13, Fedora 40).
+FROM debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        gcc libc6-dev pkg-config libgtk-4-dev libadwaita-1-dev libgirepository1.0-dev \
+        ca-certificates git \
+    && rm -rf /var/lib/apt/lists/*
