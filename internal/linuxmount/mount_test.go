@@ -99,6 +99,8 @@ func newVolume(t *testing.T, password string) string {
 func TestMain(m *testing.M) {
 	probeTimeout = 10 * time.Millisecond
 	unmountDelay = time.Millisecond
+	watchGrace = time.Millisecond
+	watchPoll = time.Millisecond
 	os.Exit(m.Run())
 }
 
@@ -312,5 +314,24 @@ func TestProcessesUsing(t *testing.T) {
 	got := strings.Join(processesUsing(proc, "/media/u/X"), ",")
 	if got != "bash (10),rm (13),vim (11)" {
 		t.Fatalf("got %s", got)
+	}
+}
+
+func TestDiscardNew(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "new.hc")
+	if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cause := errors.New("format failed")
+	err := DiscardNew(path, cause)
+	if !errors.Is(err, cause) || !strings.Contains(err.Error(), "was not created") {
+		t.Fatalf("DiscardNew: %v", err)
+	}
+	if _, serr := os.Stat(path); !os.IsNotExist(serr) {
+		t.Fatalf("file still there: %v", serr)
+	}
+	err = DiscardNew(path, cause)
+	if !errors.Is(err, cause) || !strings.Contains(err.Error(), "could not be removed") {
+		t.Fatalf("DiscardNew on a missing file: %v", err)
 	}
 }

@@ -115,7 +115,7 @@ func cmdCreate(args []string) error {
 
 	client, err := connect()
 	if err != nil {
-		return fmt.Errorf("%w\n%s was created without a filesystem", err, abs)
+		return linuxmount.DiscardNew(abs, err)
 	}
 	defer client.Close()
 
@@ -128,7 +128,8 @@ func cmdCreate(args []string) error {
 		NewVolume: true,
 	})
 	if err != nil {
-		return fmt.Errorf("%w\n%s was created without a filesystem", err, abs)
+		// Mount has torn down what it set up.
+		return linuxmount.DiscardNew(abs, err)
 	}
 
 	fmt.Fprintf(os.Stderr, "Formatting as %s...\n", filesystem)
@@ -136,11 +137,14 @@ func cmdCreate(args []string) error {
 		Label:         *label,
 		TakeOwnership: filesystem == "ext4",
 	})
-	if err := linuxmount.Close(client, result); err != nil && ferr == nil {
-		return err
-	}
-	if ferr != nil {
-		return fmt.Errorf("%w%s", ferr, formatHint(filesystem, ferr))
+	cerr := linuxmount.Close(client, result)
+	switch {
+	case ferr != nil && cerr == nil:
+		return linuxmount.DiscardNew(abs, fmt.Errorf("%w%s", ferr, formatHint(filesystem, ferr)))
+	case ferr != nil:
+		return fmt.Errorf("%w%s\n%s has no filesystem and is still open (%v): delete it once it is closed", ferr, formatHint(filesystem, ferr), abs, cerr)
+	case cerr != nil:
+		return cerr
 	}
 	fmt.Printf("Created %s (%s-XTS, %s)\n", abs, cipher, filesystem)
 	return nil

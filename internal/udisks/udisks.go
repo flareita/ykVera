@@ -17,6 +17,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/godbus/dbus/v5"
@@ -118,6 +119,38 @@ func Connect() (*Client, error) {
 	}
 	c.version, _ = v.Value().(string)
 	return c, nil
+}
+
+// Changes delivers a value, coalesced, whenever udisks sends a signal: an
+// object added or removed, or a property changed. stop ends it.
+func (c *Client) Changes() (changes <-chan struct{}, stop func(), err error) {
+	if err := c.conn.AddMatchSignal(dbus.WithMatchSender(busName)); err != nil {
+		return nil, nil, wrap("watch", err)
+	}
+	sig := make(chan *dbus.Signal, 64)
+	c.conn.Signal(sig)
+	out := make(chan struct{}, 1)
+	done := make(chan struct{})
+	go func() {
+		for {
+			select {
+			case <-sig:
+				select {
+				case out <- struct{}{}:
+				default:
+				}
+			case <-done:
+				return
+			}
+		}
+	}()
+	var once sync.Once
+	return out, func() {
+		once.Do(func() {
+			c.conn.RemoveSignal(sig)
+			close(done)
+		})
+	}, nil
 }
 
 // Close closes the bus connection.

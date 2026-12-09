@@ -125,6 +125,9 @@ func (w *window) mountAction(d *dialog, in mountInput) {
 			w.logf("warning: could not update %s from password format v1 to v2", path)
 		}
 		w.logf("mounted %s at %s", path, res.MountPoint)
+		if err := linuxmount.StartWatch(res, path); err != nil {
+			w.logf("warning: ejecting %s in the file manager will not close it: %v", path, err)
+		}
 		msg := "Mounted " + filepath.Base(path) + " at " + res.MountPoint + "."
 		if res.TrueCrypt {
 			msg += " This is a TrueCrypt volume: Change password converts it to VeraCrypt."
@@ -192,7 +195,7 @@ func (w *window) createAction(d *dialog, in createInput) {
 		}
 		client, err := connectUdisks()
 		if err != nil {
-			return fmt.Errorf("%w\n%s was created without a filesystem", err, path)
+			return linuxmount.DiscardNew(path, err)
 		}
 		defer client.Close()
 		setStatus("Unlocking the new volume…")
@@ -200,16 +203,20 @@ func (w *window) createAction(d *dialog, in createInput) {
 			Path: path, Password: captured, PIM: in.pim, Backend: client, NoMount: true, NewVolume: true,
 		})
 		if err != nil {
-			return fmt.Errorf("%w\n%s was created without a filesystem", err, path)
+			// Mount has torn down what it set up.
+			return linuxmount.DiscardNew(path, err)
 		}
 		setStatus("Formatting as " + in.fs + "…")
 		ferr := client.Format(res.Cleartext, in.fs, udisks.FormatOptions{Label: in.label, TakeOwnership: in.fs == "ext4"})
 		cerr := linuxmount.Close(client, res)
 		if ferr != nil {
 			if in.fs == "exfat" && strings.Contains(strings.ToLower(ferr.Error()), "exfat") {
-				return fmt.Errorf("%w\nInstall exfatprogs (mkfs.exfat), or choose ext4", ferr)
+				ferr = fmt.Errorf("%w\nInstall exfatprogs (mkfs.exfat), or choose ext4", ferr)
 			}
-			return ferr
+			if cerr != nil {
+				return fmt.Errorf("%w\n%s has no filesystem and is still open (%v): delete it once it is closed", ferr, path, cerr)
+			}
+			return linuxmount.DiscardNew(path, ferr)
 		}
 		return cerr
 	}, func() {

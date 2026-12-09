@@ -25,6 +25,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
+	"ykvera/internal/linuxmount"
 	"ykvera/internal/udisks"
 )
 
@@ -36,6 +37,14 @@ const (
 )
 
 func main() {
+	// Started by a mount, without the UI: see linuxmount.Watch.
+	if len(os.Args) > 1 && os.Args[1] == linuxmount.WatchCommand {
+		if err := linuxmount.RunWatch(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "ykVera:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	app := adw.NewApplication(appID, gio.ApplicationHandlesOpen)
 	var w *window
 	ensure := func() *window {

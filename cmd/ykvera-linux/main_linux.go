@@ -96,6 +96,8 @@ func main() {
 		err = cmdChangePassword(os.Args[2:])
 	case "show-password", "password", "display-password":
 		err = cmdShowPassword(os.Args[2:])
+	case linuxmount.WatchCommand: // started by mount, see linuxmount.Watch
+		err = linuxmount.RunWatch(os.Args[2:])
 	case "hid-diagnose":
 		err = cmdHIDDiagnose(os.Args[2:])
 	case "-h", "--help", "help":
@@ -209,6 +211,9 @@ func touchPrompt() { fmt.Fprintln(os.Stderr, "Touch your YubiKey.") }
 
 func printMounted(abs string, result linuxmount.Result) {
 	fmt.Printf("Mounted %s at %s\n", abs, result.MountPoint)
+	if err := linuxmount.StartWatch(result, abs); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: ejecting the volume in the file manager will not close it: %v\n", err)
+	}
 	if result.TrueCrypt {
 		fmt.Fprintln(os.Stderr, "note: this is a TrueCrypt volume. change-password -no-yubikey converts it to VeraCrypt and moves it to the YubiKey.")
 	}

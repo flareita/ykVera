@@ -123,7 +123,17 @@ func noUnlockError(err error) error {
 }
 
 // ErrNoFilesystem means the volume unlocked but holds no filesystem Linux knows.
-var ErrNoFilesystem = errors.New("the volume unlocked, but Linux found no filesystem it can mount in it (APFS is not supported on Linux)")
+var ErrNoFilesystem = errors.New("the volume unlocked, but it holds no filesystem Linux can mount: it was created without one, or it uses one Linux lacks, such as APFS")
+
+// DiscardNew removes path, a volume Create has just written but that could
+// not be formatted, and adds to err what became of the file. A volume
+// without a filesystem would only fail later, at mount.
+func DiscardNew(path string, err error) error {
+	if rerr := os.Remove(path); rerr != nil {
+		return fmt.Errorf("%w\n%s was created without a filesystem and could not be removed: %v", err, path, rerr)
+	}
+	return fmt.Errorf("%w\n%s was not created", err, path)
+}
 
 // IsWrongPassword reports whether err means the password did not open the
 // volume, from the header code (vc) or from udisks.
@@ -425,7 +435,8 @@ func Unmount(b Backend, v udisks.Volume, force bool) error {
 			return err
 		}
 	}
-	if err := b.Lock(v.Loop); err != nil {
+	// Watch may lock it first, once it sees the filesystem unmounted.
+	if err := lock(b, v); err != nil {
 		return err
 	}
 	return deleteLoop(b, v.Loop)

@@ -389,3 +389,61 @@ func TestCiphers(t *testing.T) {
 		})
 	}
 }
+
+// TestWatchUdisks: unmounting only the filesystem, as the file manager's Eject does,
+// closes the volume; ykVera's own Unmount and Watch do not trip on each other.
+func TestWatchUdisks(t *testing.T) {
+	c := client(t)
+	oldGrace, oldPoll := watchGrace, watchPoll
+	watchGrace, watchPoll = 500*time.Millisecond, 5*time.Second
+	t.Cleanup(func() { watchGrace, watchPoll = oldGrace, oldPoll })
+	start := func(t *testing.T, path string) (Result, chan error) {
+		t.Helper()
+		res, err := Mount(Options{Path: path, Password: []byte("aaaaaaaaaaaa"), Backend: c})
+		if err != nil {
+			t.Fatalf("mount: %v", err)
+		}
+		changes, stop, err := c.Changes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(stop)
+		done := make(chan error, 1)
+		go func() { done <- Watch(c, res.Loop, path, changes) }()
+		return res, done
+	}
+	wait := func(t *testing.T, done chan error) {
+		t.Helper()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("watch: %v", err)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatal("watch did not return")
+		}
+	}
+
+	t.Run("eject", func(t *testing.T) {
+		path := testdata(t, "vc_1-sha512-xts-aes")
+		res, done := start(t, path)
+		if err := c.Unmount(res.Cleartext, false); err != nil {
+			t.Fatal(err)
+		}
+		wait(t, done)
+		noLeftovers(t, c, path)
+	})
+	t.Run("unmount", func(t *testing.T) {
+		path := testdata(t, "vc_1-sha512-xts-aes")
+		_, done := start(t, path)
+		v, err := Find(c, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := Unmount(c, v, false); err != nil {
+			t.Fatalf("unmount with Watch running: %v", err)
+		}
+		wait(t, done)
+		noLeftovers(t, c, path)
+	})
+}

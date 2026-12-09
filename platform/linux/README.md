@@ -30,6 +30,7 @@ Filesystem.Mount ──► /media/$USER/<label>
 * udisks2 does the privileged work. Its default polkit policy allows the user of the active local session (desktop or text console) to set up a loop device for a file they can open, unlock it, format it and mount it, without a password. Over SSH or from an inactive session, polkit asks for the administrator password.
 * Before udisks sees a volume, ykVera opens its header in Go: a wrong YubiKey or passphrase is reported before anything is set up, and v1 volumes with a passphrase are moved to v2 on a read-write mount.
 * TrueCrypt volumes mount directly: cryptsetup still supports them.
+* Ejecting a volume in the file manager closes it, as on macOS. The desktop sees only the unlocked filesystem, because `90-ykvera-loop.rules` hides the loop device from it, so its Eject only unmounts. Each mount therefore starts a small detached process (`ykVera __watch` or `ykvera-linux __watch`). It follows the volume through udisks signals and, once the filesystem is unmounted, locks the volume, detaches the loop device and exits. It keeps working after the app or the command has exited.
 * Create writes the volume in Go, then unlocks it through udisks and formats it with udisks (exFAT or ext4). Discards are disabled, so the container never reveals which parts hold data.
 
 ## Requirements
@@ -182,5 +183,6 @@ Found on Linux Mint MATE:
 
 * udisksd does not see a `tcrypt.conf` created after it started: mount fails until udisks2 or the computer restarts.
 * Without `90-ykvera-loop.rules`, gvfs asks for the password and PIM of every volume ykVera sets up, and races its unlock.
+* With the rule, Eject in the file manager unmounts the filesystem but leaves the volume unlocked and its loop device attached, hence the watcher.
 * Serpent, Twofish and exFAT mounts on a distribution kernel.
 * The app on Wayland, with a polkit agent for Setup's **Enable** and **Install**, and the file chooser portal.
