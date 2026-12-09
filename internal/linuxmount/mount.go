@@ -90,15 +90,36 @@ func TcryptEnabled() bool {
 	return err == nil
 }
 
+// LoopRuleName, LoopRulePath and LoopRule are the udev rule in platform/linux
+// that hides loop devices of unknown content from the desktop's automounter.
+// With TcryptConf, gvfs sees each one as a VeraCrypt volume and asks for its
+// password while ykVera unlocks it, and one of the two unlocks fails.
+// udisks still unlocks the device for ykVera.
+const (
+	LoopRuleName = "90-ykvera-loop.rules"
+	LoopRulePath = "/etc/udev/rules.d/" + LoopRuleName
+	LoopRule     = `# ykVera: keep the desktop's automounter away from loop devices of unknown
+# content (possible VeraCrypt volumes): ykVera unlocks them itself.
+ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="loop[0-9]*", TEST=="loop/backing_file", ENV{ID_FS_USAGE}=="", ENV{UDISKS_IGNORE}="1"
+`
+)
+
+// LoopRuleInstalled reports whether LoopRulePath exists.
+func LoopRuleInstalled() bool {
+	_, err := os.Stat(LoopRulePath)
+	return err == nil
+}
+
 // ErrNoUnlock means udisks did not offer to unlock the loop device.
 var ErrNoUnlock = errors.New("udisks did not offer to unlock this file as a VeraCrypt volume")
 
-// noUnlockError explains ErrNoUnlock: almost always the missing TcryptConf.
+// noUnlockError explains ErrNoUnlock: almost always the missing TcryptConf,
+// or a udisksd started before it existed.
 func noUnlockError(err error) error {
 	if !TcryptEnabled() {
-		return fmt.Errorf("%w: udisks tries VeraCrypt only when %s exists. Create it once with:\n  sudo touch %s", ErrNoUnlock, TcryptConf, TcryptConf)
+		return fmt.Errorf("%w: udisks tries VeraCrypt only when %s exists. Create it once with:\n  sudo touch %s\nthen restart udisks: sudo systemctl restart udisks2", ErrNoUnlock, TcryptConf, TcryptConf)
 	}
-	return fmt.Errorf("%w (udisks2 2.8 or newer is needed): %v", ErrNoUnlock, err)
+	return fmt.Errorf("%w: if %s was created after udisks started, restart udisks (sudo systemctl restart udisks2) or the computer: %v", ErrNoUnlock, TcryptConf, err)
 }
 
 // ErrNoFilesystem means the volume unlocked but holds no filesystem Linux knows.

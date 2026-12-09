@@ -18,7 +18,7 @@ The app needs GTK 4.12 and libadwaita 1.5 or newer at run time: Ubuntu 24.04,
 Debian 13, Fedora 40 and later.
 
 Outputs in dist/linux/: ykVera, ykvera-linux, icons/, the desktop entry, the
-MIME type, the udev rule and install.sh.
+MIME type, the udev rules and install.sh.
 """
 
 from __future__ import annotations
@@ -106,8 +106,8 @@ def extract_icons(out: Path) -> None:
 
 
 def stage(out: Path) -> None:
-    say("desktop entry, MIME type, udev rule, installer")
-    for name in ("it.flare.ykVera.desktop", "it.flare.ykVera.xml", "70-ykvera-yubikey.rules", "install.sh"):
+    say("desktop entry, MIME type, udev rules, installer")
+    for name in ("it.flare.ykVera.desktop", "it.flare.ykVera.xml", "70-ykvera-yubikey.rules", "90-ykvera-loop.rules", "install.sh"):
         shutil.copy2(PLATFORM / name, out / name)
     shutil.copy2(PLATFORM / "README.md", out / "README.md")
 

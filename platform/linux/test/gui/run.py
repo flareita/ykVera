@@ -23,7 +23,8 @@ def main():
         sys.exit("dist/linux/ykVera is missing: run scripts/build-linux.py first")
     shots = os.path.join(ROOT, "dist", "linux-test", "shots")
     os.makedirs(shots, exist_ok=True)
-    subprocess.run(["docker", "build", "-q", "-t", "ykvera-udisks-test", os.path.dirname(HERE)],
+    subprocess.run(["docker", "build", "-q", "-t", "ykvera-udisks-test",
+                    "-f", os.path.join(os.path.dirname(HERE), "Dockerfile"), os.path.dirname(os.path.dirname(HERE))],
                    check=True, stdout=subprocess.DEVNULL)
     subprocess.run(["docker", "build", "-q", "-t", "ykvera-gui-test", HERE], check=True, stdout=subprocess.DEVNULL)
     cmd = ["docker", "run", "--rm", "--privileged",

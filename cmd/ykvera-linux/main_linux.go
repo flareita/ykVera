@@ -293,7 +293,12 @@ func cmdStatus() error {
 	if linuxmount.TcryptEnabled() {
 		fmt.Printf("VeraCrypt in udisks: enabled (%s)\n", linuxmount.TcryptConf)
 	} else {
-		fmt.Printf("VeraCrypt in udisks: disabled; enable it once with: sudo touch %s\n", linuxmount.TcryptConf)
+		fmt.Printf("VeraCrypt in udisks: disabled; enable it once with: sudo touch %s && sudo systemctl restart udisks2\n", linuxmount.TcryptConf)
+	}
+	if linuxmount.LoopRuleInstalled() {
+		fmt.Printf("Desktop automount of volumes: off (%s)\n", linuxmount.LoopRulePath)
+	} else {
+		fmt.Printf("Desktop automount of volumes: on, the desktop may ask for the password too; install %s (see the README)\n", linuxmount.LoopRuleName)
 	}
 	if yk.Present() {
 		fmt.Println("YubiKey: connected")

@@ -41,7 +41,19 @@ Filesystem.Mount ──► /media/$USER/<label>
   sudo touch /etc/udisks2/tcrypt.conf
   ```
 
-  `ykvera-linux status` shows whether it is there. Without it, mount stops with "udisks did not offer to unlock this file".
+  udisksd reads the file only when it starts: restart it, or the computer, after creating the file.
+
+  ```sh
+  sudo systemctl restart udisks2
+  ```
+
+  `ykvera-linux status` shows whether the file is there. Without it, mount stops with "udisks did not offer to unlock this file".
+* The udev rule [90-ykvera-loop.rules](90-ykvera-loop.rules), installed once. With `tcrypt.conf`, the desktop's automounter (gvfs in GNOME, MATE, Cinnamon and Xfce) sees the volume's loop device as a VeraCrypt volume and asks for its password while ykVera unlocks it, so one of the two unlocks fails. The rule hides loop devices of unknown content from the file manager. udisks still unlocks them for ykVera, and the unlocked volume shows as usual.
+
+  ```sh
+  sudo install -m 644 platform/linux/90-ykvera-loop.rules /etc/udev/rules.d/
+  sudo udevadm control --reload
+  ```
 * For exFAT volumes: `exfatprogs` (`mkfs.exfat`), to create them.
 * A YubiKey with the OTP application enabled and an HMAC-SHA1 secret in slot 1 or 2. Program a second key with the same secret as a backup.
 * The udev rule [70-ykvera-yubikey.rules](70-ykvera-yubikey.rules), installed once: Linux gives the OTP interface to root only by default.
@@ -74,7 +86,7 @@ sh dist/linux/install.sh                     # for you, in ~/.local
 sudo PREFIX=/usr/local sh dist/linux/install.sh   # for every user
 ```
 
-It installs both programs, the icon, the desktop entry and a MIME type for `.hc`, `.tc` and `.vc` files, so the file manager offers ykVera under **Open With**. Then open ykVera and use **Setup…** for the two system settings (VeraCrypt support in udisks, the YubiKey udev rule): each asks for the administrator password once.
+It installs both programs, the icon, the desktop entry and a MIME type for `.hc`, `.tc` and `.vc` files, so the file manager offers ykVera under **Open With**. Then open ykVera and use **Setup…** for the two system settings: VeraCrypt support (`tcrypt.conf` and the automount rule) and the YubiKey udev rule. Each asks for the administrator password once.
 
 ## The GNOME app
 
@@ -165,5 +177,10 @@ It runs `dist/linux/ykVera` on a virtual display (Xvfb) in the udisks container,
 * polkit as a normal user in the active session (the container runs as root).
 * The YubiKey over hidraw with the udev rule (the tests use a fixed response).
 * A desktop that auto-mounts the unlocked device before ykVera does (handled as "already mounted").
+
+Found on Linux Mint MATE:
+
+* udisksd does not see a `tcrypt.conf` created after it started: mount fails until udisks2 or the computer restarts.
+* Without `90-ykvera-loop.rules`, gvfs asks for the password and PIM of every volume ykVera sets up, and races its unlock.
 * Serpent, Twofish and exFAT mounts on a distribution kernel.
 * The app on Wayland, with a polkit agent for Setup's **Enable** and **Install**, and the file chooser portal.

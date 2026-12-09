@@ -28,6 +28,7 @@ type setupState struct {
 	udisksErr     error
 	udisksVersion string
 	tcrypt        bool
+	loopRule      bool   // linuxmount.LoopRulePath installed
 	udevRule      string // installed rule file, "" if none
 	keyErr        error  // nil: one YubiKey, usable
 }
@@ -49,6 +50,7 @@ func readSetup() setupState {
 		st.udisksVersion = st.client.Version()
 	}
 	st.tcrypt = linuxmount.TcryptEnabled()
+	st.loopRule = linuxmount.LoopRuleInstalled()
 	for _, p := range udevRulePaths {
 		if _, err := os.Stat(p); err == nil {
 			st.udevRule = p
@@ -83,6 +85,8 @@ func (st setupState) problem() string {
 		return "udisks2 is not running: ykVera cannot mount volumes."
 	case !st.tcrypt:
 		return "VeraCrypt support in udisks is off."
+	case !st.loopRule:
+		return "VeraCrypt support is incomplete: the desktop may ask for the volume password too."
 	case errors.Is(st.keyErr, yk.ErrNoPermission):
 		return "ykVera has no permission to use the YubiKey."
 	}
@@ -96,8 +100,11 @@ func (st setupState) summary() string {
 		udisksText = "udisks2 not available"
 	}
 	tcrypt := "VeraCrypt support on"
-	if !st.tcrypt {
+	switch {
+	case !st.tcrypt:
 		tcrypt = "VeraCrypt support off"
+	case !st.loopRule:
+		tcrypt = "VeraCrypt support on, automount rule missing"
 	}
 	return fmt.Sprintf("%s, %s, %s", udisksText, tcrypt, st.yubiKeyText())
 }
@@ -125,19 +132,20 @@ func (w *window) openSetup() {
 
 	tcryptRow := adw.NewActionRow()
 	tcryptRow.SetTitle("VeraCrypt support")
-	tcryptRow.AddPrefix(stateIcon(st.tcrypt))
-	if st.tcrypt {
-		tcryptRow.SetSubtitle(linuxmount.TcryptConf + " exists.")
-	} else {
-		tcryptRow.SetSubtitle("udisks tries VeraCrypt only when " + linuxmount.TcryptConf + " exists. Enabling it asks for the administrator password once.")
+	tcryptRow.AddPrefix(stateIcon(st.tcrypt && st.loopRule))
+	switch {
+	case st.tcrypt && st.loopRule:
+		tcryptRow.SetSubtitle(linuxmount.TcryptConf + " and " + linuxmount.LoopRulePath + " exist.")
+	case st.tcrypt:
+		tcryptRow.SetSubtitle("The udev rule that stops the desktop from asking for the volume password too is missing. Installing it asks for the administrator password once.")
+	default:
+		tcryptRow.SetSubtitle("udisks tries VeraCrypt only when " + linuxmount.TcryptConf + " exists. A udev rule stops the desktop from asking for the volume password too. Enabling both asks for the administrator password once.")
+	}
+	if !st.tcrypt || !st.loopRule {
 		enable := gtk.NewButtonWithLabel("Enable")
 		enable.SetVAlign(gtk.AlignCenter)
 		enable.AddCSSClass("suggested-action")
-		enable.ConnectClicked(func() {
-			w.runFix(d, status, "Enabling VeraCrypt support…",
-				[]string{"pkexec", "touch", linuxmount.TcryptConf},
-				"VeraCrypt support enabled.", nil)
-		})
+		enable.ConnectClicked(func() { w.enableVeraCrypt(d, status, !st.tcrypt) })
 		tcryptRow.AddSuffix(enable)
 	}
 	udisksGroup.Add(tcryptRow)
@@ -248,6 +256,32 @@ func (w *window) installUdevRule(d *dialog, status *gtk.Label) {
 		shellQuote(src), shellQuote(dst))
 	w.runFix(d, status, "Installing the udev rule…", []string{"pkexec", "sh", "-c", script},
 		"udev rule installed. If the YubiKey still has no permission, unplug and replug it.", cleanup)
+}
+
+// enableVeraCrypt installs the loop udev rule and, with conf, creates
+// TcryptConf, in one pkexec call. udisksd reads TcryptConf only when it
+// starts, so a new one restarts it: mounted volumes stay mounted.
+func (w *window) enableVeraCrypt(d *dialog, status *gtk.Label, conf bool) {
+	dir, err := os.MkdirTemp("", "ykvera-udev-")
+	if err != nil {
+		status.SetText(err.Error())
+		return
+	}
+	cleanup := func() { os.RemoveAll(dir) }
+	src := filepath.Join(dir, linuxmount.LoopRuleName)
+	if err := os.WriteFile(src, []byte(linuxmount.LoopRule), 0o644); err != nil {
+		cleanup()
+		status.SetText(err.Error())
+		return
+	}
+	script := fmt.Sprintf("install -m 644 %s %s && udevadm control --reload",
+		shellQuote(src), shellQuote(linuxmount.LoopRulePath))
+	if conf {
+		script += fmt.Sprintf(" && mkdir -p %s && touch %s && { systemctl try-restart udisks2.service || true; }",
+			shellQuote(filepath.Dir(linuxmount.TcryptConf)), shellQuote(linuxmount.TcryptConf))
+	}
+	w.runFix(d, status, "Enabling VeraCrypt support…", []string{"pkexec", "sh", "-c", script},
+		"VeraCrypt support enabled.", cleanup)
 }
 
 func shellQuote(s string) string {

@@ -31,7 +31,8 @@ def main():
     env = dict(os.environ, CGO_ENABLED="0", GOOS="linux")
     subprocess.run(["go", "test", "-c", "-tags", "integration", "-o", binary, "./internal/linuxmount"],
                    cwd=ROOT, env=env, check=True)
-    subprocess.run(["docker", "build", "-q", "-t", IMAGE, HERE], check=True, stdout=subprocess.DEVNULL)
+    # Context: platform/linux, for the udev rule the install step adds.
+    subprocess.run(["docker", "build", "-q", "-t", IMAGE, "-f", os.path.join(HERE, "Dockerfile"), os.path.dirname(HERE)], check=True, stdout=subprocess.DEVNULL)
 
     test_args = ["/test/linuxmount.test", "-test.v", "-test.count=1"]
     if args.run:

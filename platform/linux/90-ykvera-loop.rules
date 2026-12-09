@@ -1,0 +1,16 @@
+# Copyright 2026 flare
+# SPDX-License-Identifier: Apache-2.0
+#
+# ykVera: keep the desktop's automounter (gvfs in GNOME, MATE, Cinnamon and
+# Xfce) away from loop devices of unknown content. With
+# /etc/udisks2/tcrypt.conf, udisks offers each of them as a possible VeraCrypt
+# volume, and the desktop asks for its password while ykVera unlocks it,
+# so one of the two unlocks fails. UDISKS_IGNORE only hides the loop device
+# from the file manager: udisks still unlocks it for ykVera, and the unlocked
+# volume, a separate dm device, shows as usual.
+#
+# Install:
+#   sudo install -m 644 90-ykvera-loop.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload
+
+ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="loop[0-9]*", TEST=="loop/backing_file", ENV{ID_FS_USAGE}=="", ENV{UDISKS_IGNORE}="1"
