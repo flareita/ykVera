@@ -31,7 +31,7 @@ import (
 
 const (
 	appID        = "it.flare.ykVera"
-	buildVersion = "1.1.0"
+	buildVersion = "1.0.0-beta"
 
 	refreshEvery = 3 * time.Second
 )
